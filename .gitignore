@@ -1,5 +1,7 @@
-# Rust build outputs
+# Rust & Android build outputs
 /target/
+/android/build/
+/android/dist/
 
 # Local build artifacts & signing certificates
 /build/
@@ -7,6 +9,8 @@
 *.dll
 *.pdb
 *.d
+*.apk
+*.idsig
 *.cer
 *.pfx
 *.p12
