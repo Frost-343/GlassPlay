@@ -1,27 +1,19 @@
 <p align="center">
-  <img src="assets/icon.png" width="88" height="88" alt="GlassPlay" />
-</p>
-
-<h1 align="center">GlassPlay</h1>
-
-<p align="center">
-  Widget flotante de música para Windows y Android con estilo Liquid Glass.<br/>
-  Nativo en Rust (Direct2D) y Java puro, sin WebView ni API keys.
+  <img src="assets/banner.svg" width="100%" alt="GlassPlay Banner" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-v2.1.0-374151?style=flat-square" alt="Windows v2.1.0" />
-  <img src="https://img.shields.io/badge/Android-v1.1.0-374151?style=flat-square" alt="Android v1.1.0" />
-  <img src="https://img.shields.io/badge/Rust-Direct2D-374151?style=flat-square" alt="Rust Direct2D" />
-  <img src="https://img.shields.io/badge/Java-aapt2%20%2B%20d8-374151?style=flat-square" alt="Java sin Gradle" />
-  <img src="https://img.shields.io/badge/Privado-Frost__343-1f2937?style=flat-square" alt="Privado" />
+  <img src="https://img.shields.io/badge/Windows-v2.1.0-0f172a?style=flat-square&labelColor=059669" alt="Windows v2.1.0" />
+  <img src="https://img.shields.io/badge/Android-v1.1.0-0f172a?style=flat-square&labelColor=0284c7" alt="Android v1.1.0" />
+  <img src="https://img.shields.io/badge/Temas-21-0f172a?style=flat-square&labelColor=334155" alt="21 Temas" />
+  <img src="https://img.shields.io/badge/Licencia-Privado-0f172a?style=flat-square&labelColor=1e293b" alt="Privado" />
 </p>
+
+> Widget flotante minimalista con cristal translúcido para controlar la música sobre cualquier ventana o juego. Nativo en **Rust (Direct2D)** y **Java puro**, sin WebView ni claves de API.
 
 ---
 
-GlassPlay muestra la canción actual en una pill compacta sobre otras ventanas o juegos. Al pulsarla (o pasar el cursor en PC) se expande a una tarjeta con controles de reproducción, barra de progreso, volumen y ajustes de apariencia.
-
-No requiere iniciar sesión ni configurar tokens: en Windows lee **SMTC** y en Android usa `MediaSessionManager`, por lo que funciona con Spotify, YouTube Music y cualquier reproductor compatible con el sistema.
+GlassPlay permanece como una pill compacta sobre la pantalla y se expande con controles de reproducción, barra de progreso, volumen y ajustes rápidos. En Windows se integra directamente con **SMTC** y en Android con `MediaSessionManager`, funcionando con cualquier reproductor compatible con el sistema.
 
 ## PC vs Android
 
@@ -29,44 +21,46 @@ No requiere iniciar sesión ni configurar tokens: en Windows lee **SMTC** y en A
 | --- | --- | --- |
 | Tecnología | Rust, Win32, DirectComposition, Direct2D 1.1, DirectWrite, WIC | Java (`--release 11`), `aapt2`, `d8` (sin Gradle) |
 | Compatibilidad | Windows 10 / 11 (x64) | Android 8.0 – 15 (`minSdk 26`, `targetSdk 34`) |
-| Fuente multimedia | Windows SMTC | `MediaListenerService` + fallback de carátula en 3 niveles |
-| Volumen | Exclusivo del reproductor (WASAPI) y rueda del ratón (`±5%`) | `STREAM_MUSIC` |
+| Control multimedia | Windows SMTC | `MediaListenerService` + fallback de carátula en 3 niveles |
+| Volumen | Exclusivo por aplicación (WASAPI) y rueda del ratón (`±5%`) | `STREAM_MUSIC` |
 | Audio reactivo | Opcional (desactivado por defecto) | No |
-| Control de FPS | Botón **Alto FPS** (`VSync` vs `Eco` ~15 FPS) | Selector **Eco** · **Equilibrado** · **Alto** |
+| Tasa de fotogramas | Botón **Alto FPS** (`VSync` vs `Eco` ~15 FPS) | Selector **Eco** · **Equilibrado** · **Alto** |
 | Modo juego | Click-through (`Ctrl+Alt+G`) y arrastre con recolección a Pill | Modo Fantasma seguro (Android 12–15) y botón **Centrar** |
-| Otras funciones | Instancia única, bandeja del sistema, autostart | Auto-plegado al borde, soporte OEM (MIUI/HyperOS, One UI, ColorOS, EMUI, etc.) |
-| Tamaño de salida | ~0.7 MB (`.exe`) | ~185 KB (`.apk` firmado v2 + v3) |
+| Utilidades extra | Instancia única, bandeja del sistema, inicio automático | Auto-plegado al borde, accesos directos por fabricante |
+| Tamaño final | ~0.7 MB (`.exe`) | ~185 KB (`.apk` firmado v2 + v3) |
 
 ## Rendimiento
 
-### Windows (nativo vs versión anterior con WebView2)
+### Windows
 
-| Métrica | v1.1.0 (WebView2) | v2.1.0 (Direct2D) |
+| Métrica | Versión anterior (WebView2) | Actual (`v2.1.0` nativo) |
 | --- | ---: | ---: |
-| Procesos | 7 | 1 |
-| RAM (Working Set) | 589.5 MB | ~41–51 MB |
-| Memoria privada | 337.0 MB | 21.8 MB |
-| CPU (reproduciendo) | 8.31% | 0.65% (0% en pausa) |
-| Hilos / Handles | 143 / 3,471 | 17 / 383 |
+| Procesos | 7 | **1** |
+| RAM (Working Set) | 589.5 MB | **~41–51 MB** |
+| Memoria privada | 337.0 MB | **21.8 MB** |
+| CPU (reproduciendo) | 8.31% | **0.65%** (0% en pausa) |
+| Hilos / Handles | 143 / 3,471 | **17 / 383** |
 
-### Android (medición por ADB, Redmi Note 10S)
+### Android (medición real por ADB)
 
-- **RAM total (PSS):** 44.8 MB (`GL mtrack: 7.9 MB`, `Views: 79`, sin WebView)
-- **Fluidez (`gfxinfo`):** 0.00% jank (`p50: 8 ms`, `p95: 11 ms`, `p99: 13 ms`)
-- **CPU en pausa:** 0% (el ticker se detiene al pausar)
+| Métrica | Valor |
+| --- | ---: |
+| RAM total (PSS) | **44.8 MB** (`GL mtrack: 7.9 MB`, `Views: 79`) |
+| Fluidez (`gfxinfo`) | **0.00% jank** (`p50: 8 ms`, `p95: 11 ms`, `p99: 13 ms`) |
+| CPU en pausa | **0%** (ticker detenido) |
 
 ## Temas (21)
 
-Cada tema define su propia paleta, bordes, marco de carátula, botones, barra de progreso, ecualizador y decoración de fondo:
+Cada tema define su propia paleta, bordes, marco de carátula, botones, barra de progreso, ecualizador y fondo:
 
 - **Esenciales:** Oscuro, Claro, OLED
-- **Sistemas y apps:** Pulse, Aero, Chat, Lounge, Crimson
+- **Interfaz:** Pulse, Aero, Chat, Lounge, Crimson
 - **Estudio y retro:** Vinyl, Vintage, Nord, Mocha, Tokyo, Sunset
 - **Juegos y fantasía:** Clockwork, Hazard, Astral (barra de progreso como tren espacial), Voxel (fuente pixelada OFL 1.1), Tactical, Prism, Mythic (obsidiana-violeta, oro y carmesí con minimapa cuadrado y rueda de habilidades)
 
-Todos están disponibles tanto en PC como en Android. El tinte dual-tono adaptativo de la carátula puede activarse o desactivarse en cualquier tema.
+Todos incluyen tinte dual-tono adaptativo opcional extraído de la carátula.
 
-## Atajos y gestos (PC)
+## Atajos y controles (PC)
 
 - `Ctrl + Alt + S` — Mostrar / ocultar globalmente
 - `Ctrl + Alt + G` — Activar / desactivar Modo Juego (click-through)
@@ -75,7 +69,7 @@ Todos están disponibles tanto en PC como en Android. El tinte dual-tono adaptat
 - **Arrastrar** — Recoge la ventana a Pill para moverla cómodamente
 - **Botón copiar** — Copia `"Canción — Artista"` al portapapeles
 
-En Android, el botón **Centrar** de la pantalla principal devuelve la Pill al centro superior debajo de la barra de notificaciones; un límite de posición impide que quede atrapada allí al arrastrarla.
+En Android, el botón **Centrar** devuelve la Pill al centro superior debajo de la barra de notificaciones; un límite de seguridad impide que quede atrapada allí al arrastrarla.
 
 ## Compilación
 
@@ -92,7 +86,7 @@ cargo build --release
 .\target\release\glassplay.exe
 ```
 
-La configuración se guarda en `%APPDATA%\GlassPlay\config.json` (migra automáticamente desde `%APPDATA%\SpotifyGlass` si existe).
+La configuración se guarda en `%APPDATA%\GlassPlay\config.json`.
 
 ### Android
 
@@ -121,11 +115,11 @@ GlassPlay/
 │   ├── audio.rs                Volumen WASAPI por proceso y picos reactivos
 │   ├── config.rs               Persistencia JSON y autostart
 │   └── win_glass.rs            Utilidades Win32 (Acrylic, topmost, portapapeles)
-├── assets/                     Ícono (.ico/.png/.rgba) y fuentes OFL 1.1
+├── assets/                     Banner SVG, ícono (.ico/.png/.rgba) y fuentes OFL 1.1
 ├── Cargo.toml / build.rs       Configuración de compilación y recursos Windows
 ├── sign.ps1                    Script de firma local SHA-256
 └── android/                    Edición Android (Java puro, sin Gradle)
-    ├── AndroidManifest.xml     v1.1.0 (versionCode 4) y <queries> OEM
+    ├── AndroidManifest.xml     v1.1.0 (versionCode 4) y <queries> del sistema
     ├── build.ps1               aapt2 -> javac -> d8 -> zipalign -> apksigner
     ├── res/                    Ícono launcher y fuentes OFL 1.1
     └── src/com/frost343/spotifyglass/
@@ -142,4 +136,6 @@ GlassPlay/
 
 ---
 
-Mantenido por **Frost_343**.
+<p align="center">
+  <sub>Mantenido por <strong>Frost_343</strong> · Repositorio privado</sub>
+</p>
