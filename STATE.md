@@ -1,12 +1,13 @@
 # STATE.md — GlassPlay
 
-**Última actualización:** 2026-12-27
+**Última actualización:** 2026-12-28
 
 ## Resumen
 Widget flotante siempre visible (`always-on-top`) para Spotify en Windows 10/11 **100% nativo en Rust** (`Win32` + `DirectComposition` + `Direct2D 1.1` + `DirectWrite` + `WIC`), sin WebView2 ni navegador embebido. Estética Liquid Glass estilo iOS 26, pill minimalista expandible al pasar el cursor, conexión sin API/login vía Windows SMTC y volumen exclusivo de `Spotify.exe` vía WASAPI.
 
 ## Estado actual
 - **v2.1.0 Nativo + Animaciones 60 FPS + Sistema de Temas** compilado (`--release`, 0 errores, 0 warnings).
+- **Rama `feat/rich-animations` (en desarrollo, mantiene versión `2.1.0`)**: motor de física de resortes (`Spring` sub-stepped `<= 8ms`) con morphing asimétrico estilo Dynamic Island y squash-stretch acotado al swapchain; crossfade + zoom bloom de carátula y deslizamiento cinético de pista; óptica Liquid Glass viva (aurora Lissajous reactiva al pulso/beat, cáustica interna, dispersión prismática al cursor y onda expansiva al cambiar de tema); efectos ambientales animados a medida en los **20 `BgStyle`** (engranajes engranados en *Clockwork*, estrellas/orbe/cometas en *Astral*, ascuas y radar en *Mythic*/*Tactical*, burbujas en *Aero*, XP pixels en *Voxel*, etc.); y micro-interacciones detalladas (ondas de toque `Ripple`, morph geométrico `Play↔Pause`, rotación analítica de pin/engranaje, retroceso en prev/next, check de copiado, pestaña deslizante con resorte en Opciones, toast elástico y burbujas de vista previa al arrastrar sliders). Mantiene `0%` CPU en pausa/reposo y cero `SetWindowPos`/`ResizeBuffers` por frame.
 - **21 temas con diseño arquitectónico propio** (`src/theme.rs` + `src/renderer.rs`): **Oscuro**, **Claro**, **Vinyl**, **Nord**, **Mocha**, **Tokyo**, **Sunset**, **OLED**, **Pulse**, **Vintage**, **Aero**, **Chat**, **Crimson**, **Clockwork**, **Hazard**, **Astral** (barra de progreso como tren espacial con vagones iluminados), **Lounge**, **Voxel** (fuente pixelada OFL 1.1), **Tactical**, **Prism** (HUD cielo-blanco con cristal facetado) y **Mythic** (MLBB *Mythical Glory*: obsidiana-violeta + oro `#FFB830` + carmesí-magenta `#E83880`, marcador 5v5 + crest alado, minimapa cuadrado recto con Lord/Turtle/buffs/torretas, 5 estrellas de rango, rueda de habilidades curva, orbe verde Ult lista, insignia Lv. 15 y barra violeta→carmesí→oro con alas). Seleccionables desde la pestaña **Temas** dentro de **Opciones** (`SETTINGS_H = 406`) y desde el submenú **Tema** de la bandeja.
 - **Animaciones smooth nativas sin stutter incluso en batería**:
   - **Cero `SetWindowPos`/`ResizeBuffers` por frame**: al expandir se agranda la superficie DirectComposition **una sola vez**, el cristal anima su `glass_rect()` centrado dentro del swapchain transparente (con `WM_NCHITTEST` `HTTRANSPARENT` en el margen invisible), y al colapsar se encoge **una sola vez** al terminar la animación.

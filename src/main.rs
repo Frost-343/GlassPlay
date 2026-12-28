@@ -468,6 +468,9 @@ impl App {
             if next == UiMode::Pill {
                 self.ui.expand_t = 0.0;
                 self.ui.settings_t = 0.0;
+                self.ui.expand_w_spring.snap(0.0);
+                self.ui.expand_h_spring.snap(0.0);
+                self.ui.settings_spring.snap(0.0);
             }
             self.ui.cur_w = target_w;
             self.ui.cur_h = target_h;
@@ -580,6 +583,7 @@ impl App {
         if !self.ui.cfg.adaptive_tint {
             self.ui.set_target_palette(pal.accent1, pal.accent2);
         }
+        self.ui.trigger_theme_pulse();
         for (id, item) in &self.theme_items {
             item.set_checked(*id == theme);
         }
@@ -593,11 +597,15 @@ impl App {
         for (sz, item) in &self.size_items {
             item.set_checked(*sz == size);
         }
-        if self.ui.mode == UiMode::Pill {
-            let (pw, ph) = size.logical_size();
-            self.ui.cur_w = pw;
-            self.ui.cur_h = ph;
-            self.resize_surface_to(UiMode::Pill);
+        let (pw, ph) = size.logical_size();
+        if self.ui.cfg.backdrop_blur || self.ui.mode == UiMode::Pill {
+            self.ui.pill_w_spring.snap(pw);
+            self.ui.pill_h_spring.snap(ph);
+            if self.ui.mode == UiMode::Pill {
+                self.ui.cur_w = pw;
+                self.ui.cur_h = ph;
+                self.resize_surface_to(UiMode::Pill);
+            }
         }
         self.ui.show_toast(format!("Pill: {}", size.label()));
         self.render_now();
@@ -721,17 +729,27 @@ impl App {
             WM_APP_MEDIA => {
                 let next = self.mailbox.lock().ok().and_then(|mut m| m.media.take());
                 if let Some(state) = next {
-                    if let Some((c1, c2)) = self
+                    let track_changed = state.track_key != self.ui.media.track_key;
+                    let art_updated = self
                         .renderer
-                        .update_artwork(&state.track_key, state.artwork_bytes.as_deref())
-                    {
+                        .update_artwork(&state.track_key, state.artwork_bytes.as_deref());
+                    if let Some((c1, c2)) = art_updated {
                         self.ui.set_target_palette(c1, c2);
+                        if !track_changed {
+                            self.ui.trigger_artwork_fade();
+                        }
                     } else if !state.connected || state.artwork_bytes.is_none() {
                         let pal = self.ui.cfg.theme.palette();
                         self.ui.set_target_palette(pal.accent1, pal.accent2);
                     }
-                    if state.track_key != self.ui.media.track_key {
+                    if track_changed {
                         self.ui.marquee_start = Instant::now();
+                        let dir = if self.ui.track_slide_dir.abs() > 0.1 {
+                            self.ui.track_slide_dir
+                        } else {
+                            1.0
+                        };
+                        self.ui.trigger_track_change(dir);
                     }
                     self.ui.media = state;
                     self.ui.media_sync = Instant::now();
@@ -990,6 +1008,7 @@ unsafe extern "system" fn wnd_proc(
                     } else {
                         HitTarget::None
                     };
+                    let accent = app.ui.effective_accent();
                     match target {
                         HitTarget::DragArea => {
                             if !app.ui.cfg.lock_position {
@@ -997,9 +1016,14 @@ unsafe extern "system" fn wnd_proc(
                             }
                         }
                         HitTarget::CardArt | HitTarget::OpenSpotifyBtn => {
+                            app.ui.spawn_ripple(px, py, 56.0, accent);
+                            app.ui.trigger_press(target);
                             app.smtc.send(MediaCommand::OpenSpotify);
+                            app.render_now();
                         }
                         HitTarget::CopyBtn => {
+                            app.ui.spawn_ripple(px, py, 28.0, accent);
+                            app.ui.trigger_press(target);
                             if app.ui.media.connected && !app.ui.media.title.is_empty() {
                                 let text = if app.ui.media.artist.is_empty() {
                                     app.ui.media.title.clone()
@@ -1007,17 +1031,22 @@ unsafe extern "system" fn wnd_proc(
                                     format!("{} — {}", app.ui.media.title, app.ui.media.artist)
                                 };
                                 if win_glass::copy_to_clipboard(hwnd, &text) {
+                                    app.ui.trigger_copy_confirm();
                                     app.ui.show_toast("Copiado ✓");
-                                    app.render_now();
                                 }
                             }
+                            app.render_now();
                         }
                         HitTarget::PinBtn => {
+                            app.ui.spawn_ripple(px, py, 28.0, accent);
+                            app.ui.trigger_press(target);
                             app.ui.cfg.pinned_expanded = !app.ui.cfg.pinned_expanded;
                             app.ui.cfg.save();
                             app.render_now();
                         }
                         HitTarget::SettingsBtn => {
+                            app.ui.spawn_ripple(px, py, 28.0, accent);
+                            app.ui.trigger_press(target);
                             let next = if app.ui.mode == UiMode::Settings {
                                 UiMode::Card
                             } else {
@@ -1025,13 +1054,35 @@ unsafe extern "system" fn wnd_proc(
                             };
                             app.set_mode(next);
                         }
-                        HitTarget::PrevBtn => app.smtc.send(MediaCommand::Prev),
-                        HitTarget::PlayPauseBtn => app.smtc.send(MediaCommand::PlayPause),
-                        HitTarget::NextBtn => app.smtc.send(MediaCommand::Next),
+                        HitTarget::PrevBtn => {
+                            app.ui.spawn_ripple(px, py, 34.0, accent);
+                            app.ui.trigger_press(target);
+                            app.ui.trigger_kick(false);
+                            app.ui.track_slide_dir = -1.0;
+                            app.smtc.send(MediaCommand::Prev);
+                            app.render_now();
+                        }
+                        HitTarget::PlayPauseBtn => {
+                            app.ui.spawn_ripple(px, py, 42.0, accent);
+                            app.ui.trigger_press(target);
+                            app.smtc.send(MediaCommand::PlayPause);
+                            app.render_now();
+                        }
+                        HitTarget::NextBtn => {
+                            app.ui.spawn_ripple(px, py, 34.0, accent);
+                            app.ui.trigger_press(target);
+                            app.ui.trigger_kick(true);
+                            app.ui.track_slide_dir = 1.0;
+                            app.smtc.send(MediaCommand::Next);
+                            app.render_now();
+                        }
                         HitTarget::MuteBtn => {
+                            app.ui.spawn_ripple(px, py, 24.0, accent);
+                            app.ui.trigger_press(target);
                             if app.ui.audio.available {
                                 app.audio_ctrl.send(AudioCommand::ToggleMute);
                             }
+                            app.render_now();
                         }
                         HitTarget::ProgressSlider => {
                             app.ui.active_drag = Some(DragSlider::Progress);
@@ -1049,13 +1100,23 @@ unsafe extern "system" fn wnd_proc(
                             app.apply_slider_value(DragSlider::Opacity, px);
                         }
                         HitTarget::SettingsTab(tab) => {
+                            app.ui.spawn_ripple(px, py, 64.0, accent);
+                            app.ui.trigger_press(target);
                             if app.ui.settings_tab != tab {
                                 app.ui.settings_tab = tab;
-                                app.render_now();
                             }
+                            app.render_now();
                         }
-                        HitTarget::Chip(id) => app.handle_chip(id),
-                        HitTarget::Theme(id) => app.apply_theme(id),
+                        HitTarget::Chip(id) => {
+                            app.ui.spawn_ripple(px, py, 48.0, accent);
+                            app.ui.trigger_press(target);
+                            app.handle_chip(id);
+                        }
+                        HitTarget::Theme(id) => {
+                            app.ui.spawn_ripple(px, py, 46.0, id.palette().accent1);
+                            app.ui.trigger_press(target);
+                            app.apply_theme(id);
+                        }
                         HitTarget::None => {}
                     }
                 }

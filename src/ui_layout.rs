@@ -599,6 +599,69 @@ fn approach(cur: &mut f32, target: f32, speed: f32, dt: f32) {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Spring {
+    pub val: f32,
+    pub vel: f32,
+}
+
+impl Spring {
+    #[inline]
+    pub const fn new(val: f32) -> Self {
+        Self { val, vel: 0.0 }
+    }
+
+    #[inline]
+    pub fn snap(&mut self, val: f32) {
+        self.val = val;
+        self.vel = 0.0;
+    }
+
+    /// Semi-implicit Euler sub-stepped in <= 8ms chunks for unconditional stability even at 15 FPS Eco mode.
+    pub fn step(&mut self, target: f32, stiffness: f32, damping: f32, dt: f32) {
+        let mut remaining = dt.clamp(0.0, 0.05);
+        while remaining > 0.0 {
+            let h = remaining.min(0.008);
+            let force = (target - self.val) * stiffness - self.vel * damping;
+            self.vel += force * h;
+            self.val += self.vel * h;
+            remaining -= h;
+        }
+        if (self.val - target).abs() < 0.002 && self.vel.abs() < 0.01 {
+            self.val = target;
+            self.vel = 0.0;
+        }
+    }
+
+    #[inline]
+    pub fn is_settled(&self, target: f32) -> bool {
+        (self.val - target).abs() <= 0.002 && self.vel.abs() <= 0.01
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Ripple {
+    pub active: bool,
+    pub x: f32,
+    pub y: f32,
+    pub max_r: f32,
+    pub age: f32,
+    pub duration: f32,
+    pub color: Rgb,
+}
+
+impl Ripple {
+    pub const EMPTY: Self = Self {
+        active: false,
+        x: 0.0,
+        y: 0.0,
+        max_r: 0.0,
+        age: 0.0,
+        duration: 0.45,
+        color: DEFAULT_ACCENT1,
+    };
+}
+
 pub fn format_time(ms: u64) -> String {
     let total_sec = ms / 1000;
     let m = total_sec / 60;
@@ -639,6 +702,13 @@ pub struct UiState {
     pub cur_h: f32,
     pub expand_t: f32,
     pub settings_t: f32,
+    pub expand_w_spring: Spring,
+    pub expand_h_spring: Spring,
+    pub settings_spring: Spring,
+    pub tab_slide_spring: Spring,
+    pub pill_w_spring: Spring,
+    pub pill_h_spring: Spring,
+    pub toast_spring: Spring,
     pub glint_alpha: f32,
     pub pre_hover_t: f32,
     pub prog_hover_t: f32,
@@ -646,6 +716,19 @@ pub struct UiState {
     pub op_hover_t: f32,
     pub btn_hover_target: HitTarget,
     pub btn_hover_t: f32,
+    pub play_morph_t: f32,
+    pub pin_t: f32,
+    pub press_target: HitTarget,
+    pub press_t: f32,
+    pub prev_kick_t: f32,
+    pub next_kick_t: f32,
+    pub copy_confirm_t: f32,
+    pub track_change_t: f32,
+    pub track_slide_dir: f32,
+    pub theme_pulse_t: f32,
+    pub beat_pulse: f32,
+    pub ripples: [Ripple; 6],
+    pub ripple_cursor: usize,
     pub anchor_cx: Option<f32>,
     pub anchor_y: Option<i32>,
     pub art_angle_deg: f32,
@@ -668,6 +751,8 @@ impl UiState {
             UiMode::Pill
         };
         let (init_w, init_h) = mode.logical_size(cfg.pill_size);
+        let (pill_w, pill_h) = cfg.pill_size.logical_size();
+        let pin_t = if cfg.pinned_expanded { 1.0 } else { 0.0 };
         let surf_w = if cfg.backdrop_blur { init_w } else { CARD_W };
         let expand_t = if mode == UiMode::Pill { 0.0 } else { 1.0 };
         let pal = cfg.theme.palette();
@@ -704,6 +789,13 @@ impl UiState {
             cur_h: init_h,
             expand_t,
             settings_t: 0.0,
+            expand_w_spring: Spring::new(expand_t),
+            expand_h_spring: Spring::new(expand_t),
+            settings_spring: Spring::new(0.0),
+            tab_slide_spring: Spring::new(0.0),
+            pill_w_spring: Spring::new(pill_w),
+            pill_h_spring: Spring::new(pill_h),
+            toast_spring: Spring::new(1.0),
             glint_alpha: 0.0,
             pre_hover_t: 0.0,
             prog_hover_t: 0.0,
@@ -711,6 +803,19 @@ impl UiState {
             op_hover_t: 0.0,
             btn_hover_target: HitTarget::None,
             btn_hover_t: 0.0,
+            play_morph_t: 0.0,
+            pin_t,
+            press_target: HitTarget::None,
+            press_t: 0.0,
+            prev_kick_t: 0.0,
+            next_kick_t: 0.0,
+            copy_confirm_t: 0.0,
+            track_change_t: 1.0,
+            track_slide_dir: 0.0,
+            theme_pulse_t: 0.0,
+            beat_pulse: 0.0,
+            ripples: [Ripple::EMPTY; 6],
+            ripple_cursor: 0,
             anchor_cx: None,
             anchor_y: None,
             art_angle_deg: 0.0,
@@ -756,6 +861,71 @@ impl UiState {
         }
     }
 
+    pub fn button_scale(&self, target: HitTarget) -> f32 {
+        let hov = self.hover_amount(target);
+        let press = if self.press_target == target && self.press_t > 0.001 {
+            // Quick inward squish followed by subtle release overshoot
+            let p = 1.0 - self.press_t;
+            if p < 0.45 {
+                -0.10 * (p / 0.45 * std::f32::consts::FRAC_PI_2).sin()
+            } else {
+                let u = (p - 0.45) / 0.55;
+                (-0.10 * (1.0 - u) + 0.045 * (u * std::f32::consts::PI).sin()) * (1.0 - u * 0.6)
+            }
+        } else {
+            0.0
+        };
+        (1.0 + 0.07 * hov + press).clamp(0.84, 1.14)
+    }
+
+    pub fn spawn_ripple(&mut self, x: f32, y: f32, max_r: f32, color: Rgb) {
+        let idx = self.ripple_cursor;
+        self.ripples[idx] = Ripple {
+            active: true,
+            x,
+            y,
+            max_r: max_r.max(18.0),
+            age: 0.0,
+            duration: 0.46,
+            color,
+        };
+        self.ripple_cursor = (idx + 1) % self.ripples.len();
+    }
+
+    pub fn trigger_track_change(&mut self, dir: f32) {
+        self.track_change_t = 0.0;
+        self.track_slide_dir = if dir.abs() > 0.1 { dir.signum() } else { 1.0 };
+    }
+
+    pub fn trigger_artwork_fade(&mut self) {
+        if self.track_change_t > 0.35 {
+            self.track_change_t = 0.0;
+            self.track_slide_dir = 0.0;
+        }
+    }
+
+    pub fn trigger_theme_pulse(&mut self) {
+        self.theme_pulse_t = 1.0;
+        self.sheen_start = Some(Instant::now());
+    }
+
+    pub fn trigger_press(&mut self, target: HitTarget) {
+        self.press_target = target;
+        self.press_t = 1.0;
+    }
+
+    pub fn trigger_kick(&mut self, next: bool) {
+        if next {
+            self.next_kick_t = 1.0;
+        } else {
+            self.prev_kick_t = 1.0;
+        }
+    }
+
+    pub fn trigger_copy_confirm(&mut self) {
+        self.copy_confirm_t = 1.0;
+    }
+
     pub fn set_target_palette(&mut self, c1: Rgb, c2: Rgb) {
         self.target_accent1 = c1;
         self.target_accent2 = c2;
@@ -778,6 +948,7 @@ impl UiState {
 
     pub fn show_toast(&mut self, text: impl Into<String>) {
         self.toast = Some((text.into(), Instant::now()));
+        self.toast_spring = Spring { val: 0.0, vel: 4.5 };
     }
 
     pub fn extrapolated_position_ms(&self) -> u64 {
@@ -801,20 +972,35 @@ impl UiState {
 
         let (target_w, target_h) = self.mode.logical_size(self.cfg.pill_size);
         let (pill_w, pill_h) = self.cfg.pill_size.logical_size();
+        self.pill_w_spring.step(pill_w, 300.0, 24.0, dt);
+        self.pill_h_spring.step(pill_h, 300.0, 24.0, dt);
+
         let target_expand = if self.mode == UiMode::Pill { 0.0 } else { 1.0 };
-        let expand_speed = if target_expand > self.expand_t {
-            15.0
+        if target_expand > 0.5 {
+            // Asymmetric Dynamic Island expand: width leads, height blooms with gentle overshoot.
+            self.expand_w_spring.step(1.0, 350.0, 22.5, dt);
+            self.expand_h_spring.step(1.0, 275.0, 20.5, dt);
         } else {
-            18.0
-        };
-        approach(&mut self.expand_t, target_expand, expand_speed, dt);
+            // Asymmetric collapse: height tucks ahead, width springs softly back to exact pill_w.
+            self.expand_h_spring.step(0.0, 360.0, 25.0, dt);
+            self.expand_w_spring.step(0.0, 310.0, 23.0, dt);
+        }
+        self.expand_t = self.expand_h_spring.val.clamp(0.0, 1.0);
 
         let target_settings = if self.mode == UiMode::Settings {
             1.0
         } else {
             0.0
         };
-        approach(&mut self.settings_t, target_settings, 16.0, dt);
+        self.settings_spring.step(target_settings, 290.0, 23.5, dt);
+        self.settings_t = self.settings_spring.val.clamp(0.0, 1.0);
+
+        let target_tab = if self.settings_tab == SettingsTab::Themes {
+            1.0
+        } else {
+            0.0
+        };
+        self.tab_slide_spring.step(target_tab, 340.0, 25.0, dt);
 
         if self.cfg.backdrop_blur {
             // Keep outer bounds matched to mode while Acrylic is active so DWM blur
@@ -822,9 +1008,15 @@ impl UiState {
             self.cur_w = target_w;
             self.cur_h = target_h;
         } else {
-            self.cur_w = lerp(pill_w, CARD_W, self.expand_t);
-            self.cur_h =
-                lerp(pill_h, CARD_H, self.expand_t) + (SETTINGS_H - CARD_H) * self.settings_t;
+            let raw_w = lerp(self.pill_w_spring.val, CARD_W, self.expand_w_spring.val);
+            let raw_h = lerp(self.pill_h_spring.val, CARD_H, self.expand_h_spring.val)
+                + (SETTINGS_H - CARD_H) * self.settings_spring.val;
+            // Express overshoot above swapchain bounds as volume-preserving squash-stretch
+            // so DirectComposition never clips the glass perimeter.
+            let over_w = (self.expand_w_spring.val - 1.0).clamp(0.0, 0.05);
+            let over_h = (self.expand_h_spring.val - 1.0).clamp(0.0, 0.05);
+            self.cur_w = (raw_w - over_h * 10.0).clamp(pill_w * 0.92, self.surface_w);
+            self.cur_h = (raw_h - over_w * 8.0).clamp(pill_h * 0.90, self.surface_h);
         }
 
         // Smooth continuous cover rotation without whip-spinning on collapse/expand
@@ -894,6 +1086,51 @@ impl UiState {
         };
         approach(&mut self.op_hover_t, target_op, 18.0, dt);
 
+        // Play/Pause geometric morph & Pin toggle rotation
+        let target_play = if self.media.connected && self.media.playing {
+            1.0
+        } else {
+            0.0
+        };
+        approach(&mut self.play_morph_t, target_play, 20.0, dt);
+
+        let target_pin = if self.cfg.pinned_expanded { 1.0 } else { 0.0 };
+        approach(&mut self.pin_t, target_pin, 16.0, dt);
+
+        // Impulses, track crossfade & ripples
+        if self.press_t > 0.0 {
+            self.press_t = (self.press_t - dt / 0.24).max(0.0);
+            if self.press_t == 0.0 {
+                self.press_target = HitTarget::None;
+            }
+        }
+        if self.prev_kick_t > 0.0 {
+            self.prev_kick_t = (self.prev_kick_t - dt / 0.22).max(0.0);
+        }
+        if self.next_kick_t > 0.0 {
+            self.next_kick_t = (self.next_kick_t - dt / 0.22).max(0.0);
+        }
+        if self.copy_confirm_t > 0.0 {
+            self.copy_confirm_t = (self.copy_confirm_t - dt / 0.90).max(0.0);
+        }
+        if self.track_change_t < 1.0 {
+            self.track_change_t = (self.track_change_t + dt / 0.42).min(1.0);
+            if self.track_change_t >= 1.0 {
+                self.track_slide_dir = 0.0;
+            }
+        }
+        if self.theme_pulse_t > 0.0 {
+            self.theme_pulse_t = (self.theme_pulse_t - dt / 0.55).max(0.0);
+        }
+        for r in &mut self.ripples {
+            if r.active {
+                r.age += dt;
+                if r.age >= r.duration {
+                    r.active = false;
+                }
+            }
+        }
+
         // Smooth button / chip / art hover spring
         let is_btn = matches!(
             self.hover_target,
@@ -944,7 +1181,10 @@ impl UiState {
             }
         }
 
-        // Expire toast
+        // Toast spring & expiration
+        if self.toast.is_some() {
+            self.toast_spring.step(1.0, 340.0, 22.0, dt);
+        }
         if let Some((_, st)) = &self.toast {
             if st.elapsed().as_millis() >= 1150 {
                 self.toast = None;
@@ -997,6 +1237,10 @@ impl UiState {
             let pk_target = (dyn_m * 0.45 + punch * 0.85).clamp(0.0, 1.0);
             let pk_speed = if pk_target > self.audio_peak { 42.0 } else { 15.0 };
             self.audio_peak += (pk_target - self.audio_peak) * (1.0 - (-pk_speed * dt).exp());
+
+            let beat_target = if punch > 0.32 { punch } else { 0.0 };
+            let beat_speed = if beat_target > self.beat_pulse { 48.0 } else { 9.5 };
+            self.beat_pulse += (beat_target - self.beat_pulse) * (1.0 - (-beat_speed * dt).exp());
         } else if playing {
             let t = self.anim_epoch.elapsed().as_secs_f32();
             let targets = [
@@ -1011,6 +1255,8 @@ impl UiState {
                 *cur += (*tgt - *cur) * k;
             }
             self.audio_peak = 0.65;
+            let breath_target = 0.15 + 0.15 * (0.5 + 0.5 * (t * 3.1).sin());
+            approach(&mut self.beat_pulse, breath_target, 12.0, dt);
         } else {
             let k = 1.0 - (-10.0 * dt).exp();
             for cur in &mut self.eq_levels {
@@ -1019,15 +1265,24 @@ impl UiState {
             self.env_fast *= 1.0 - k;
             self.env_slow *= 1.0 - k;
             self.audio_peak *= 1.0 - k;
+            self.beat_pulse *= 1.0 - k;
+            if self.beat_pulse < 0.004 {
+                self.beat_pulse = 0.0;
+            }
         }
 
         let (surf_target_w, surf_target_h) = self.desired_surface_size(self.mode);
         let surface_needs_shrink = (self.surface_w - surf_target_w).abs() > 0.5
             || (self.surface_h - surf_target_h).abs() > 0.5;
-        let morph_settled = (self.cur_w - target_w).abs() < 0.5
+        let springs_settled = self.expand_w_spring.is_settled(target_expand)
+            && self.expand_h_spring.is_settled(target_expand)
+            && self.settings_spring.is_settled(target_settings);
+        let morph_settled = springs_settled
+            && (self.cur_w - target_w).abs() < 0.5
             && (self.cur_h - target_h).abs() < 0.5;
         if self.mode == UiMode::Pill
             && !surface_needs_shrink
+            && morph_settled
             && self.expand_t == target_expand
             && self.settings_t == target_settings
         {
@@ -1048,8 +1303,36 @@ impl UiState {
         } else {
             0.0
         };
-        if (self.expand_t - target_expand).abs() > 0.003
-            || (self.settings_t - target_settings).abs() > 0.003
+        let target_tab = if self.settings_tab == SettingsTab::Themes {
+            1.0
+        } else {
+            0.0
+        };
+        let (pill_w, pill_h) = self.cfg.pill_size.logical_size();
+        if !self.expand_w_spring.is_settled(target_expand)
+            || !self.expand_h_spring.is_settled(target_expand)
+            || !self.settings_spring.is_settled(target_settings)
+            || !self.tab_slide_spring.is_settled(target_tab)
+            || !self.pill_w_spring.is_settled(pill_w)
+            || !self.pill_h_spring.is_settled(pill_h)
+        {
+            return true;
+        }
+        let target_play = if self.media.connected && self.media.playing {
+            1.0
+        } else {
+            0.0
+        };
+        let target_pin = if self.cfg.pinned_expanded { 1.0 } else { 0.0 };
+        if (self.play_morph_t - target_play).abs() > 0.003
+            || (self.pin_t - target_pin).abs() > 0.003
+            || self.press_t > 0.001
+            || self.prev_kick_t > 0.001
+            || self.next_kick_t > 0.001
+            || self.copy_confirm_t > 0.001
+            || self.track_change_t < 0.999
+            || self.theme_pulse_t > 0.005
+            || self.ripples.iter().any(|r| r.active)
         {
             return true;
         }

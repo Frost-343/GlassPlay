@@ -1,6 +1,5 @@
 package com.frost343.spotifyglass;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -18,10 +17,10 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.animation.DecelerateInterpolator;
 
 import java.util.Locale;
 
@@ -48,6 +47,45 @@ public class LiquidGlassOverlayView extends View {
         void onToggleGhostMode();
         void onHideOverlay();
         void onPrefsChanged();
+    }
+
+    private static final class SpringVal {
+        float val;
+        float vel;
+
+        SpringVal(float v) {
+            this.val = v;
+        }
+
+        void snap(float v) {
+            this.val = v;
+            this.vel = 0f;
+        }
+
+        void step(float target, float stiffness, float damping, float dt) {
+            float rem = Math.max(0f, Math.min(0.05f, dt));
+            while (rem > 0f) {
+                float h = Math.min(0.008f, rem);
+                float force = (target - val) * stiffness - vel * damping;
+                vel += force * h;
+                val += vel * h;
+                rem -= h;
+            }
+            if (Math.abs(val - target) < 0.002f && Math.abs(vel) < 0.01f) {
+                val = target;
+                vel = 0f;
+            }
+        }
+
+        boolean isSettled(float target) {
+            return Math.abs(val - target) <= 0.002f && Math.abs(vel) <= 0.01f;
+        }
+    }
+
+    private static final class Ripple {
+        boolean active;
+        float x, y, maxR, age, duration;
+        int color;
     }
 
     private static final float EDGE_W_DP = 10f;
@@ -100,6 +138,24 @@ public class LiquidGlassOverlayView extends View {
     private int targetAccent2 = ColorExtractor.DEFAULT_ACCENT2;
     private float sheenProgress = -1f; // 0..1 while running
     private float expandAlpha = 1f;
+    private final SpringVal expandSpring = new SpringVal(1f);
+    private final SpringVal pressSpring = new SpringVal(1f);
+    private int pressedHit = HIT_NONE;
+    private float playMorphT = 0f;
+    private float settingsGearT = 0f;
+    private float prevKickT = 0f;
+    private float nextKickT = 0f;
+    private Bitmap prevArtwork = null;
+    private float trackAnimT = 1f;
+    private float trackSlideDir = 0f;
+    private float themePulseT = 0f;
+    private float touchX = 0f;
+    private float touchY = 0f;
+    private float touchGlintAlpha = 0f;
+    private boolean touchingDown = false;
+    private long lastTickMs = SystemClock.elapsedRealtime();
+    private final Ripple[] ripples = new Ripple[4];
+    private int rippleCursor = 0;
     private String toastText = null;
     private long toastStartMs = 0L;
     private long animStartMs = SystemClock.elapsedRealtime();
@@ -113,6 +169,7 @@ public class LiquidGlassOverlayView extends View {
     // Cached reusable paints & paths (zero allocations in steady-state onDraw)
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint artPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Path clipPath = new Path();
@@ -128,6 +185,14 @@ public class LiquidGlassOverlayView extends View {
     private Shader cachedAurora2;
     private Shader cachedRim;
     private Shader cachedProgShader;
+    private Shader cachedUnitGlowC1;
+    private Shader cachedUnitGlowC2;
+    private Shader cachedUnitWhiteGlow;
+    private Shader cachedSheenShader;
+    private float cachedSheenW = -1f;
+    private float cachedSheenH = -1f;
+    private int unitGlowC1Color = 0;
+    private int unitGlowC2Color = 0;
     private float cachedProgW = -1f;
     private int cachedProgStart = 0;
     private int cachedProgEnd = 0;
@@ -205,12 +270,108 @@ public class LiquidGlassOverlayView extends View {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
+            long now = SystemClock.elapsedRealtime();
+            float dt = Math.max(0.004f, Math.min(0.05f, (now - lastTickMs) * 0.001f));
+            lastTickMs = now;
             boolean keepGoing = false;
+            boolean fastFx = false;
             if (isShown()) {
                 if (media.connected && media.playing) keepGoing = true;
                 if (marqueeNeeded && mode != Mode.EDGE_TAB) keepGoing = true;
+
+                // Step Dynamic Island expand spring
+                if (!expandSpring.isSettled(1f)) {
+                    expandSpring.step(1f, 320f, 22f, dt);
+                    expandAlpha = Math.max(0.25f, Math.min(1f, expandSpring.val));
+                    sheenProgress = (expandSpring.val < 0.99f) ? Math.max(0f, Math.min(1f, expandSpring.val)) : -1f;
+                    keepGoing = true;
+                    fastFx = true;
+                } else {
+                    expandAlpha = 1f;
+                    if (themePulseT <= 0.01f) sheenProgress = -1f;
+                }
+
+                // Step tactile press spring
+                if (!pressSpring.isSettled(1f)) {
+                    pressSpring.step(1f, 420f, 24f, dt);
+                    keepGoing = true;
+                    fastFx = true;
+                } else if (!touchingDown) {
+                    pressedHit = HIT_NONE;
+                }
+
+                // Play/Pause geometric morph & Settings gear rotation
+                float targetPlay = (media.connected && media.playing) ? 1f : 0f;
+                if (Math.abs(playMorphT - targetPlay) > 0.005f) {
+                    playMorphT += (targetPlay - playMorphT) * (1f - (float) Math.exp(-20f * dt));
+                    if (Math.abs(playMorphT - targetPlay) <= 0.005f) playMorphT = targetPlay;
+                    keepGoing = true;
+                    fastFx = true;
+                }
+                float targetGear = (mode == Mode.SETTINGS) ? 1f : 0f;
+                if (Math.abs(settingsGearT - targetGear) > 0.005f) {
+                    settingsGearT += (targetGear - settingsGearT) * (1f - (float) Math.exp(-16f * dt));
+                    if (Math.abs(settingsGearT - targetGear) <= 0.005f) settingsGearT = targetGear;
+                    keepGoing = true;
+                    fastFx = true;
+                }
+
+                // Skip recoil kicks
+                if (prevKickT > 0f) {
+                    prevKickT = Math.max(0f, prevKickT - dt / 0.22f);
+                    keepGoing = true;
+                    fastFx = true;
+                }
+                if (nextKickT > 0f) {
+                    nextKickT = Math.max(0f, nextKickT - dt / 0.22f);
+                    keepGoing = true;
+                    fastFx = true;
+                }
+
+                // Track / artwork crossfade
+                if (trackAnimT < 1f) {
+                    trackAnimT = Math.min(1f, trackAnimT + dt / 0.42f);
+                    if (trackAnimT >= 1f) {
+                        prevArtwork = null;
+                        trackSlideDir = 0f;
+                    }
+                    keepGoing = true;
+                    fastFx = true;
+                }
+
+                // Theme switch pulse & perimeter sheen sweep
+                if (themePulseT > 0f) {
+                    themePulseT = Math.max(0f, themePulseT - dt / 0.52f);
+                    sheenProgress = (themePulseT > 0.01f) ? (1f - themePulseT) : -1f;
+                    keepGoing = true;
+                    fastFx = true;
+                }
+
+                // Touch-reactive Fresnel glint decay
+                float targetGlint = touchingDown ? 1f : 0f;
+                if (Math.abs(touchGlintAlpha - targetGlint) > 0.008f) {
+                    touchGlintAlpha += (targetGlint - touchGlintAlpha) * (1f - (float) Math.exp(-14f * dt));
+                    if (Math.abs(touchGlintAlpha - targetGlint) <= 0.008f) touchGlintAlpha = targetGlint;
+                    keepGoing = true;
+                    fastFx = true;
+                }
+
+                // Glass tap ripples
+                for (int i = 0; i < ripples.length; i++) {
+                    Ripple rp = ripples[i];
+                    if (rp.active) {
+                        rp.age += dt;
+                        if (rp.age >= rp.duration) {
+                            rp.active = false;
+                        } else {
+                            keepGoing = true;
+                            fastFx = true;
+                        }
+                    }
+                }
+
                 if (toastText != null) {
-                    if (SystemClock.elapsedRealtime() - toastStartMs >= 1200L) {
+                    if (now - toastStartMs >= 1200L) {
                         toastText = null;
                     } else {
                         keepGoing = true;
@@ -228,39 +389,32 @@ public class LiquidGlassOverlayView extends View {
                 boolean animCard = (mode == Mode.CARD && media.playing
                         && (AppTheme.of(prefs.themeId).progress == AppTheme.ProgressStyle.HYPER_WAVE
                         || AppTheme.of(prefs.themeId).progress == AppTheme.ProgressStyle.WARP_TRAIL));
-                boolean transitioning = (toastText != null || curAccent1 != targetAccent1 || curAccent2 != targetAccent2);
+                boolean transitioning = fastFx || (toastText != null || curAccent1 != targetAccent1 || curAccent2 != targetAccent2);
                 if (prefs.fpsMode == AppPrefs.FPS_ECO) {
-                    // Eco: 12 / 7 / 3 fps
-                    if (marqueeScrollingNow && mode != Mode.EDGE_TAB) {
-                        delay = 83L;  // 12 FPS marquee
-                    } else if (transitioning) {
+                    if (transitioning) {
                         delay = 65L;
+                    } else if (marqueeScrollingNow && mode != Mode.EDGE_TAB) {
+                        delay = 83L;
                     } else if ((mode == Mode.PILL && media.playing) || animCard) {
-                        delay = 143L; // 7 FPS pill / animated card
+                        delay = 110L;
                     } else {
-                        delay = 333L; // 3 FPS card / EDGE_TAB / marquee rest
+                        delay = 143L;
                     }
                 } else if (prefs.fpsMode == AppPrefs.FPS_HIGH) {
-                    // Alto: 60 / 45 / 30 / 5 fps
-                    if (marqueeScrollingNow && mode != Mode.EDGE_TAB) {
-                        delay = 16L;  // 60 FPS marquee
-                    } else if (transitioning || animCard) {
-                        delay = 22L;  // 45 FPS Pulse wave & Astral Express train / transitions
-                    } else if (mode == Mode.PILL && media.playing) {
-                        delay = 33L;  // 30 FPS spinning cover + equalizer
+                    if (transitioning || (marqueeScrollingNow && mode != Mode.EDGE_TAB)) {
+                        delay = 16L;
+                    } else if (animCard || (mode != Mode.EDGE_TAB && media.playing)) {
+                        delay = 24L;
                     } else {
-                        delay = 200L; // 5 FPS EDGE_TAB / CARD progress / marquee rest
+                        delay = 33L;
                     }
                 } else {
-                    // Equilibrado (default): 30 / 22 / 20 / 4 fps
-                    if (marqueeScrollingNow && mode != Mode.EDGE_TAB) {
-                        delay = 33L;  // 30 FPS marquee
-                    } else if (transitioning || animCard) {
-                        delay = 45L;  // 22 FPS Pulse wave & Astral Express train / transitions
-                    } else if (mode == Mode.PILL && media.playing) {
-                        delay = 50L;  // 20 FPS spinning cover + equalizer
+                    if (transitioning || (marqueeScrollingNow && mode != Mode.EDGE_TAB)) {
+                        delay = 33L;
+                    } else if (animCard || (mode != Mode.EDGE_TAB && media.playing)) {
+                        delay = 42L;
                     } else {
-                        delay = 250L; // 4 FPS EDGE_TAB / CARD progress / marquee rest
+                        delay = 50L;
                     }
                 }
                 handler.postDelayed(this, delay);
@@ -292,11 +446,27 @@ public class LiquidGlassOverlayView extends View {
         for (int i = 0; i < rThemes.length; i++) {
             rThemes[i] = new RectF();
         }
+        for (int i = 0; i < ripples.length; i++) {
+            ripples[i] = new Ripple();
+        }
         AppTheme initTheme = AppTheme.of(prefs.themeId);
         this.curAccent1 = initTheme.accent1;
         this.curAccent2 = initTheme.accent2;
         this.targetAccent1 = initTheme.accent1;
         this.targetAccent2 = initTheme.accent2;
+    }
+
+    private void spawnRipple(float x, float y, float maxR, int color) {
+        Ripple rp = ripples[rippleCursor];
+        rp.active = true;
+        rp.x = x;
+        rp.y = y;
+        rp.maxR = Math.max(dp(14f), maxR);
+        rp.age = 0f;
+        rp.duration = 0.44f;
+        rp.color = color;
+        rippleCursor = (rippleCursor + 1) % ripples.length;
+        ensureTicker();
     }
 
     private float dp(float v) {
@@ -341,8 +511,21 @@ public class LiquidGlassOverlayView extends View {
 
     public void setMediaState(MediaState state) {
         if (state == null) return;
-        if (state.trackKey != null && !state.trackKey.equals(this.media.trackKey)) {
+        boolean trackChanged = (state.trackKey != null && !state.trackKey.equals(this.media.trackKey));
+        boolean artArrived = (!trackChanged && state.artwork != null && state.artwork != this.media.artwork);
+        if (trackChanged) {
             marqueeStartMs = SystemClock.elapsedRealtime();
+            if (this.media.artwork != null && !this.media.artwork.isRecycled()) {
+                prevArtwork = this.media.artwork;
+            }
+            trackAnimT = 0f;
+            if (Math.abs(trackSlideDir) < 0.1f) trackSlideDir = 1f;
+        } else if (artArrived && trackAnimT > 0.35f) {
+            if (this.media.artwork != null && !this.media.artwork.isRecycled()) {
+                prevArtwork = this.media.artwork;
+            }
+            trackAnimT = 0f;
+            trackSlideDir = 0f;
         }
         this.media = state;
         targetAccent1 = state.accent1;
@@ -385,6 +568,7 @@ public class LiquidGlassOverlayView extends View {
     public void destroy() {
         handler.removeCallbacksAndMessages(null);
         tickerRunning = false;
+        prevArtwork = null;
         releaseBgCache();
     }
 
@@ -409,6 +593,7 @@ public class LiquidGlassOverlayView extends View {
     private void ensureTicker() {
         if (!tickerRunning) {
             tickerRunning = true;
+            lastTickMs = SystemClock.elapsedRealtime();
             handler.post(ticker);
         }
     }
@@ -423,6 +608,7 @@ public class LiquidGlassOverlayView extends View {
     private void expandToCard() {
         returnToEdge = (mode == Mode.EDGE_TAB);
         mode = Mode.CARD;
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         host.onRequestWindowResize(desiredWidthPx(), desiredHeightPx(), true);
         playExpandTransition();
         resetAutoCollapse();
@@ -431,6 +617,7 @@ public class LiquidGlassOverlayView extends View {
     private void collapseToCompact() {
         handler.removeCallbacks(autoCollapseTask);
         mode = (returnToEdge && prefs.edgeSnapEnabled) ? Mode.EDGE_TAB : Mode.PILL;
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         host.onRequestWindowResize(desiredWidthPx(), desiredHeightPx(), true);
         playExpandTransition();
     }
@@ -443,6 +630,7 @@ public class LiquidGlassOverlayView extends View {
             mode = Mode.SETTINGS;
             handler.removeCallbacks(autoCollapseTask);
         }
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         host.onRequestWindowResize(desiredWidthPx(), desiredHeightPx(), true);
         playExpandTransition();
     }
@@ -455,18 +643,10 @@ public class LiquidGlassOverlayView extends View {
     }
 
     private void playExpandTransition() {
-        expandAlpha = 0.2f;
+        expandSpring.val = 0.0f;
+        expandSpring.vel = 2.8f;
+        expandAlpha = 0.25f;
         sheenProgress = 0f;
-        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
-        va.setDuration(260L);
-        va.setInterpolator(new DecelerateInterpolator(2.0f));
-        va.addUpdateListener(anim -> {
-            float v = (Float) anim.getAnimatedValue();
-            expandAlpha = 0.2f + 0.8f * v;
-            sheenProgress = (v < 0.99f) ? v : -1f;
-            invalidate();
-        });
-        va.start();
         ensureTicker();
     }
 
@@ -501,6 +681,10 @@ public class LiquidGlassOverlayView extends View {
                 downRawY = ry;
                 lastRawX = rx;
                 lastRawY = ry;
+                touchX = x;
+                touchY = y;
+                touchingDown = true;
+                touchGlintAlpha = Math.max(touchGlintAlpha, 0.85f);
                 isDragging = false;
                 activeSlider = HIT_NONE;
 
@@ -510,12 +694,21 @@ public class LiquidGlassOverlayView extends View {
                     if (hit == HIT_PROGRESS || hit == HIT_VOLUME || hit == HIT_OPACITY) {
                         activeSlider = hit;
                         applySlider(hit, x);
+                        ensureTicker();
                         return true;
                     }
+                    if (hit != HIT_NONE) {
+                        pressedHit = hit;
+                        pressSpring.val = 0.90f;
+                        pressSpring.vel = -0.6f;
+                    }
                 }
+                ensureTicker();
                 return true;
 
             case MotionEvent.ACTION_MOVE:
+                touchX = x;
+                touchY = y;
                 if (activeSlider != HIT_NONE) {
                     applySlider(activeSlider, x);
                     return true;
@@ -540,9 +733,11 @@ public class LiquidGlassOverlayView extends View {
 
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                touchingDown = false;
                 if (activeSlider != HIT_NONE) {
                     activeSlider = HIT_NONE;
                     resetAutoCollapse();
+                    invalidate();
                     return true;
                 }
                 if (isDragging) {
@@ -554,6 +749,7 @@ public class LiquidGlassOverlayView extends View {
                 if (action == MotionEvent.ACTION_UP) {
                     handleTap(x, y);
                 }
+                ensureTicker();
                 return true;
         }
         return super.onTouchEvent(ev);
@@ -565,6 +761,7 @@ public class LiquidGlassOverlayView extends View {
             return;
         }
         if (mode == Mode.PILL) {
+            spawnRipple(x, y, dp(42f), effAccent1(AppTheme.of(prefs.themeId)));
             long now = SystemClock.uptimeMillis();
             if (now - lastPillTapMs < 240L && pendingSingleTap != null) {
                 handler.removeCallbacks(pendingSingleTap);
@@ -574,6 +771,7 @@ public class LiquidGlassOverlayView extends View {
                 if (media.connected) {
                     boolean nextPlay = !media.playing;
                     MediaListenerService.playPause();
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     showToast(nextPlay ? "Play" : "Pausa");
                 } else {
                     MediaListenerService.openSpotify(getContext());
@@ -590,8 +788,15 @@ public class LiquidGlassOverlayView extends View {
         }
 
         // CARD / SETTINGS taps
+        AppTheme th = AppTheme.of(prefs.themeId);
         int hit = hitTest(x, y);
         resetAutoCollapse();
+        if (hit != HIT_NONE) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            spawnRipple(x, y, hit >= HIT_CHIP_BASE ? dp(34f) : dp(26f), effAccent1(th));
+            pressSpring.val = 0.89f;
+            pressSpring.vel = 2.4f;
+        }
         switch (hit) {
             case HIT_ART:
             case HIT_OPEN_SPOTIFY:
@@ -604,12 +809,16 @@ public class LiquidGlassOverlayView extends View {
                 toggleSettings();
                 break;
             case HIT_PREV:
+                prevKickT = 1f;
+                trackSlideDir = -1f;
                 MediaListenerService.prev();
                 break;
             case HIT_PLAY:
                 MediaListenerService.playPause();
                 break;
             case HIT_NEXT:
+                nextKickT = 1f;
+                trackSlideDir = 1f;
                 MediaListenerService.next();
                 break;
             case HIT_MUTE:
@@ -637,6 +846,8 @@ public class LiquidGlassOverlayView extends View {
             targetAccent2 = th.accent2;
         }
         shaderThemeId = -1;
+        themePulseT = 1f;
+        sheenProgress = 0f;
         showToast("Tema: " + th.label);
         host.onPrefsChanged();
         ensureTicker();
@@ -1479,38 +1690,9 @@ public class LiquidGlassOverlayView extends View {
                     canvas.drawRect(tmpRect.left + dp(9f), tmpRect.top, tmpRect.right - dp(9f), tmpRect.top + dp(1.1f), fillPaint);
                 }
             } else if (th.bg == AppTheme.BgStyle.SILVER_FILIGREE) {
-                // Subtle interlocking Victorian clockwork gears silhouette
+                // Animated counter-rotating gears rendered live in drawThemeAmbientFx()
                 strokePaint.setShader(null);
                 fillPaint.setShader(null);
-                float[][] gears = new float[][]{
-                        {w - dp(19f), h - dp(15f), dp(13.5f), 10f},
-                        {w - dp(38f), h - dp(8f), dp(9f), 8f}
-                };
-                for (int gi = 0; gi < gears.length; gi++) {
-                    float gcx = gears[gi][0];
-                    float gcy = gears[gi][1];
-                    float gr = gears[gi][2];
-                    int teeth = (int) gears[gi][3];
-                    int gc = (gi == 0) ? rgba(219, 230, 245, 0.09f) : withAlpha(c2, 0.10f);
-                    strokePaint.setColor(gc);
-                    fillPaint.setColor(gc);
-                    strokePaint.setStrokeWidth(dp(1.5f));
-                    canvas.drawCircle(gcx, gcy, gr, strokePaint);
-                    strokePaint.setStrokeWidth(dp(0.8f));
-                    canvas.drawCircle(gcx, gcy, gr * 0.56f, strokePaint);
-                    canvas.drawCircle(gcx, gcy, gr * 0.20f, fillPaint);
-                    strokePaint.setStrokeWidth(dp(1.7f));
-                    for (int t = 0; t < teeth; t++) {
-                        double a = t * (2.0 * Math.PI / teeth);
-                        canvas.drawLine(
-                                gcx + (float) Math.cos(a) * (gr - dp(0.8f)),
-                                gcy + (float) Math.sin(a) * (gr - dp(0.8f)),
-                                gcx + (float) Math.cos(a) * (gr + dp(2.4f)),
-                                gcy + (float) Math.sin(a) * (gr + dp(2.4f)),
-                                strokePaint
-                        );
-                    }
-                }
                 // Double baroque filigree border
                 float ins = dp(3.5f);
                 tmpRect.set(ins, ins, w - ins, h - ins);
@@ -1647,11 +1829,7 @@ public class LiquidGlassOverlayView extends View {
                 strokePaint.setColor(withAlpha(c2, 0.15f));
                 tmpRect.set(w * 0.13f, h * 0.16f, w * 1.23f, h * 1.60f);
                 canvas.drawOval(tmpRect, strokePaint);
-                // Glowing golden orbital bead
-                fillPaint.setShader(null);
-                fillPaint.setColor(withAlpha(c1, 0.92f));
-                canvas.drawCircle(w * 0.54f, h * 0.15f, dp(1.5f), fillPaint);
-                // Constellation network
+                // Constellation network (animated orbital bead & twinkling starbursts live in drawThemeAmbientFx)
                 float[][] nodes = new float[][]{
                         {w * 0.64f, Math.max(dp(6f), h * 0.22f)},
                         {w * 0.72f, Math.max(dp(5f), h * 0.14f)},
@@ -1667,29 +1845,6 @@ public class LiquidGlassOverlayView extends View {
                 fillPaint.setColor(rgba(245, 250, 255, 0.55f));
                 for (float[] n : nodes) {
                     canvas.drawCircle(n[0], n[1], dp(0.9f), fillPaint);
-                }
-                // 3 sleek 4-point tapered Honkai starbursts
-                float[][] sp = new float[][]{
-                        {w * 0.74f, Math.min(dp(12f), h * 0.34f), dp(3.8f)},
-                        {w * 0.89f, Math.min(dp(19f), h * 0.62f), dp(3.0f)},
-                        {w * 0.60f, Math.max(dp(9f), h - dp(15f)), dp(2.7f)}
-                };
-                for (int i = 0; i < sp.length; i++) {
-                    float sx = sp[i][0], sy = sp[i][1], sl = sp[i][2], tw = sl * 0.24f;
-                    fillPaint.setColor(withAlpha(i == 1 ? c2 : c1, 0.84f));
-                    iconPath.reset();
-                    iconPath.moveTo(sx, sy - sl);
-                    iconPath.lineTo(sx + tw, sy - tw);
-                    iconPath.lineTo(sx + sl, sy);
-                    iconPath.lineTo(sx + tw, sy + tw);
-                    iconPath.lineTo(sx, sy + sl);
-                    iconPath.lineTo(sx - tw, sy + tw);
-                    iconPath.lineTo(sx - sl, sy);
-                    iconPath.lineTo(sx - tw, sy - tw);
-                    iconPath.close();
-                    canvas.drawPath(iconPath, fillPaint);
-                    fillPaint.setColor(rgba(255, 250, 235, 0.94f));
-                    canvas.drawCircle(sx, sy, dp(0.85f), fillPaint);
                 }
                 // Astral Express golden ticket rails with diamond end nodes
                 if (w > dp(24f)) {
@@ -2135,6 +2290,13 @@ public class LiquidGlassOverlayView extends View {
         int save = canvas.save();
         canvas.clipPath(clipPath);
 
+        float animT = media.playing ? ((SystemClock.elapsedRealtime() - animStartMs) * 0.001f) : 0f;
+        ensureUnitShaders(c1, c2);
+        if (mode != Mode.EDGE_TAB) {
+            drawDynamicOptics(canvas, w, h, th, c1, c2, animT);
+            drawThemeAmbientFx(canvas, w, h, th, c1, c2, animT);
+        }
+
         // 3. Draw mode content
         marqueeNeeded = false;
         marqueeScrollingNow = false;
@@ -2142,8 +2304,12 @@ public class LiquidGlassOverlayView extends View {
             drawEdgeTab(canvas, w, h, th);
         } else if (mode == Mode.PILL) {
             drawPill(canvas, w, h, th);
-        } else if (expandAlpha < 0.99f) {
+        } else if (expandAlpha < 0.99f || !expandSpring.isSettled(1f)) {
+            float ev = Math.max(0.25f, Math.min(1f, expandSpring.val));
+            float sx = Math.min(1f, 0.94f + 0.06f * ev + 0.02f * Math.max(0f, expandSpring.val - 1f));
+            float sy = Math.min(1f, 0.91f + 0.09f * Math.max(0f, ev));
             int contentSave = canvas.saveLayerAlpha(0f, 0f, w, h, Math.round(expandAlpha * 255f));
+            canvas.scale(sx, sy, w * 0.5f, h * 0.15f);
             drawCard(canvas, w, th);
             if (mode == Mode.SETTINGS) {
                 drawSettings(canvas, w, h, th);
@@ -2154,6 +2320,12 @@ public class LiquidGlassOverlayView extends View {
             if (mode == Mode.SETTINGS) {
                 drawSettings(canvas, w, h, th);
             }
+        }
+
+        // 3b. Interactive glass tap ripples & live scrub preview bubble
+        drawRipples(canvas);
+        if (activeSlider != HIT_NONE && mode != Mode.EDGE_TAB) {
+            drawScrubPreview(canvas, w, h, th);
         }
 
         // 4. Floating toast inside card/pill
@@ -2169,7 +2341,7 @@ public class LiquidGlassOverlayView extends View {
         strokePaint.setColor(th.rimBevel);
         canvas.drawPath(clipPath, strokePaint);
 
-        strokePaint.setStrokeWidth(dp(th.bg == AppTheme.BgStyle.STEALTH ? 0.9f : 1.25f));
+        strokePaint.setStrokeWidth(dp(th.bg == AppTheme.BgStyle.STEALTH ? 0.9f : (1.25f + themePulseT * 0.35f)));
         strokePaint.setShader(cachedRim);
         canvas.drawPath(clipPath, strokePaint);
 
@@ -2191,15 +2363,48 @@ public class LiquidGlassOverlayView extends View {
             canvas.drawLine(pad, h - pad, pad + arm, h - pad, strokePaint);
         }
 
-        // 6. Diagonal perimeter sheen sweep on expand
+        // 5c. Touch-reactive Fresnel rim glint (zero shader allocation)
+        if (touchGlintAlpha > 0.02f && cachedUnitWhiteGlow != null) {
+            glowPaint.setShader(cachedUnitWhiteGlow);
+            glowPaint.setAlpha(Math.round(touchGlintAlpha * 165f));
+            strokePaint.setShader(null);
+            int gs = canvas.save();
+            canvas.clipPath(clipPath);
+            float gr = Math.max(dp(44f), Math.min(w, h) * 0.62f);
+            canvas.translate(touchX, touchY);
+            canvas.scale(gr, gr);
+            canvas.drawCircle(0f, 0f, 1f, glowPaint);
+            canvas.restoreToCount(gs);
+            glowPaint.setAlpha(255);
+        }
+
+        // 6. Diagonal perimeter sheen sweep on expand / theme switch (cached shader)
         if (sheenProgress >= 0f && sheenProgress <= 1f) {
+            if (cachedSheenShader == null || Math.abs(w - cachedSheenW) > 1f || Math.abs(h - cachedSheenH) > 1f) {
+                cachedSheenW = w;
+                cachedSheenH = h;
+                cachedSheenShader = new LinearGradient(
+                        -dp(28f), 0f, dp(28f), h * 0.7f,
+                        new int[]{Color.TRANSPARENT, rgba(255, 255, 255, 0.92f), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+            }
             float sx = -w * 0.35f + sheenProgress * w * 1.7f;
-            strokePaint.setStrokeWidth(dp(1.5f));
-            strokePaint.setShader(new LinearGradient(
-                    sx - dp(28f), 0f, sx + dp(28f), h * 0.7f,
-                    new int[]{Color.TRANSPARENT, rgba(255, 255, 255, 0.95f * (1f - sheenProgress * 0.4f)), Color.TRANSPARENT},
-                    null, Shader.TileMode.CLAMP
-            ));
+            int shSave = canvas.save();
+            canvas.clipPath(clipPath);
+            canvas.translate(sx, 0f);
+            fillPaint.setShader(cachedSheenShader);
+            fillPaint.setAlpha(Math.round((1f - sheenProgress * 0.4f) * 95f));
+            canvas.drawRect(-dp(32f), -dp(4f), dp(32f), h + dp(4f), fillPaint);
+            fillPaint.setShader(null);
+            fillPaint.setAlpha(255);
+            canvas.restoreToCount(shSave);
+            strokePaint.setShader(null);
+            strokePaint.setAlpha(255);
+            // Fast specular border pulse peak along outer rim
+            float p = (float) Math.sin(sheenProgress * Math.PI);
+            strokePaint.setStrokeWidth(dp(1.4f + p * 0.8f));
+            strokePaint.setColor(rgba(255, 255, 255, p * 0.62f));
             canvas.drawPath(clipPath, strokePaint);
         }
         strokePaint.setShader(null);
@@ -2593,18 +2798,22 @@ public class LiquidGlassOverlayView extends View {
         String title = (media.connected && !media.title.isEmpty()) ? media.title : "Sin reproducción";
         String artist = media.connected ? (media.artist.isEmpty() ? "Música" : media.artist) : "Abre tu música";
 
+        float te = trackAnimT * trackAnimT * (3f - 2f * trackAnimT);
+        float slideDx = (trackAnimT < 0.999f) ? ((1f - te) * dp(11f) * trackSlideDir) : 0f;
+        float tcAlpha = (trackAnimT < 0.999f) ? Math.max(0.05f, te) : 1f;
+
         textPaint.setTypeface(tfBold(th));
         textPaint.setTextSize(textDp(th, 12f));
-        textPaint.setColor(th.textMain);
-        textPaint.setShadowLayer(th.isLight ? 0f : dp(2f), 0f, dp(0.7f), rgba(0, 0, 0, 0.5f));
+        textPaint.setColor(withAlpha(th.textMain, Color.alpha(th.textMain) / 255f * tcAlpha));
+        textPaint.setShadowLayer(th.isLight || tcAlpha < 0.4f ? 0f : dp(2f), 0f, dp(0.7f), rgba(0, 0, 0, 0.5f * tcAlpha));
         textPaint.setTextAlign(Paint.Align.LEFT);
-        drawMarqueeText(c, title, tx, tr, dp(8f), dp(31f), dp(25f));
+        drawMarqueeText(c, title, tx + slideDx, tr, dp(8f), dp(31f), dp(25f));
         textPaint.clearShadowLayer();
 
         textPaint.setTypeface(tfRegular(th));
         textPaint.setTextSize(textDp(th, 9.8f));
-        textPaint.setColor(th.textSub);
-        drawMarqueeText(c, artist, tx, tr, dp(29f), dp(45f), dp(39f));
+        textPaint.setColor(withAlpha(th.textSub, Color.alpha(th.textSub) / 255f * tcAlpha));
+        drawMarqueeText(c, artist, tx + slideDx * 0.65f, tr, dp(29f), dp(45f), dp(39f));
 
         // Theme-specific Progress Bar
         rProgress.set(dp(10f), dp(53f), w - dp(10f), dp(66f));
@@ -3674,6 +3883,20 @@ public class LiquidGlassOverlayView extends View {
     private void drawMiniCircleBtn(Canvas c, RectF rect, boolean active, AppTheme th, String kind) {
         float cx = rect.centerX();
         float cy = rect.centerY();
+        int matchHit = HIT_NONE;
+        if ("G".equals(kind)) matchHit = HIT_GHOST;
+        else if ("S".equals(kind)) matchHit = HIT_SETTINGS;
+        else if ("PREV".equals(kind)) matchHit = HIT_PREV;
+        else if ("PLAY".equals(kind) || "PAUSE".equals(kind)) matchHit = HIT_PLAY;
+        else if ("NEXT".equals(kind)) matchHit = HIT_NEXT;
+        float sc = (matchHit != HIT_NONE && pressedHit == matchHit)
+                ? Math.max(0.84f, Math.min(1.08f, pressSpring.val))
+                : 1f;
+        int btnSave = -1;
+        if (Math.abs(sc - 1f) > 0.005f) {
+            btnSave = c.save();
+            c.scale(sc, sc, cx, cy);
+        }
         float r = rect.width() * 0.5f;
         boolean isPlay = r > dp(12f);
         int acc = effAccent1(th);
@@ -4014,36 +4237,62 @@ public class LiquidGlassOverlayView extends View {
         strokePaint.setColor(fg);
         strokePaint.setStrokeWidth(dp(1.25f));
 
-        if ("PLAY".equals(kind)) {
-            iconPath.reset();
-            iconPath.moveTo(cx - dp(2.8f), cy - dp(4.5f));
-            iconPath.lineTo(cx + dp(4.8f), cy);
-            iconPath.lineTo(cx - dp(2.8f), cy + dp(4.5f));
-            iconPath.close();
-            c.drawPath(iconPath, fillPaint);
-        } else if ("PAUSE".equals(kind)) {
-            c.drawRoundRect(cx - dp(3.6f), cy - dp(4.4f), cx - dp(1.1f), cy + dp(4.4f), dp(0.8f), dp(0.8f), fillPaint);
-            c.drawRoundRect(cx + dp(1.1f), cy - dp(4.4f), cx + dp(3.6f), cy + dp(4.4f), dp(0.8f), dp(0.8f), fillPaint);
+        if ("PLAY".equals(kind) || "PAUSE".equals(kind)) {
+            float m = Math.max(0f, Math.min(1f, playMorphT));
+            if (m <= 0.02f) {
+                iconPath.reset();
+                iconPath.moveTo(cx - dp(2.8f), cy - dp(4.5f));
+                iconPath.lineTo(cx + dp(4.8f), cy);
+                iconPath.lineTo(cx - dp(2.8f), cy + dp(4.5f));
+                iconPath.close();
+                c.drawPath(iconPath, fillPaint);
+            } else if (m >= 0.98f) {
+                c.drawRoundRect(cx - dp(3.6f), cy - dp(4.4f), cx - dp(1.1f), cy + dp(4.4f), dp(0.8f), dp(0.8f), fillPaint);
+                c.drawRoundRect(cx + dp(1.1f), cy - dp(4.4f), cx + dp(3.6f), cy + dp(4.4f), dp(0.8f), dp(0.8f), fillPaint);
+            } else {
+                float s = m * m * (3f - 2f * m);
+                // Left quad morph
+                iconPath.reset();
+                iconPath.moveTo(cx + dp(-2.8f + (-3.6f + 2.8f) * s), cy + dp(-4.5f + (-4.4f + 4.5f) * s));
+                iconPath.lineTo(cx + dp(1.0f + (-1.1f - 1.0f) * s), cy + dp(-2.25f + (-4.4f + 2.25f) * s));
+                iconPath.lineTo(cx + dp(1.0f + (-1.1f - 1.0f) * s), cy + dp(2.25f + (4.4f - 2.25f) * s));
+                iconPath.lineTo(cx + dp(-2.8f + (-3.6f + 2.8f) * s), cy + dp(4.5f + (4.4f - 4.5f) * s));
+                iconPath.close();
+                c.drawPath(iconPath, fillPaint);
+                // Right quad morph
+                iconPath.reset();
+                iconPath.moveTo(cx + dp(1.0f + (1.1f - 1.0f) * s), cy + dp(-2.25f + (-4.4f + 2.25f) * s));
+                iconPath.lineTo(cx + dp(4.8f + (3.6f - 4.8f) * s), cy + dp(0f + (-4.4f - 0f) * s));
+                iconPath.lineTo(cx + dp(4.8f + (3.6f - 4.8f) * s), cy + dp(0f + (4.4f - 0f) * s));
+                iconPath.lineTo(cx + dp(1.0f + (1.1f - 1.0f) * s), cy + dp(2.25f + (4.4f - 2.25f) * s));
+                iconPath.close();
+                c.drawPath(iconPath, fillPaint);
+            }
         } else if ("PREV".equals(kind)) {
-            c.drawRect(cx - dp(3.8f), cy - dp(3.4f), cx - dp(2.4f), cy + dp(3.4f), fillPaint);
+            float kdx = -dp(2.4f) * (float) Math.sin(prevKickT * Math.PI);
+            float pcx = cx + kdx;
+            c.drawRect(pcx - dp(3.8f), cy - dp(3.4f), pcx - dp(2.4f), cy + dp(3.4f), fillPaint);
             iconPath.reset();
-            iconPath.moveTo(cx - dp(1.8f), cy);
-            iconPath.lineTo(cx + dp(3.6f), cy - dp(3.4f));
-            iconPath.lineTo(cx + dp(3.6f), cy + dp(3.4f));
+            iconPath.moveTo(pcx - dp(1.8f), cy);
+            iconPath.lineTo(pcx + dp(3.6f), cy - dp(3.4f));
+            iconPath.lineTo(pcx + dp(3.6f), cy + dp(3.4f));
             iconPath.close();
             c.drawPath(iconPath, fillPaint);
         } else if ("NEXT".equals(kind)) {
+            float kdx = dp(2.4f) * (float) Math.sin(nextKickT * Math.PI);
+            float ncx = cx + kdx;
             iconPath.reset();
-            iconPath.moveTo(cx - dp(3.6f), cy - dp(3.4f));
-            iconPath.lineTo(cx + dp(1.8f), cy);
-            iconPath.lineTo(cx - dp(3.6f), cy + dp(3.4f));
+            iconPath.moveTo(ncx - dp(3.6f), cy - dp(3.4f));
+            iconPath.lineTo(ncx + dp(1.8f), cy);
+            iconPath.lineTo(ncx - dp(3.6f), cy + dp(3.4f));
             iconPath.close();
             c.drawPath(iconPath, fillPaint);
-            c.drawRect(cx + dp(2.4f), cy - dp(3.4f), cx + dp(3.8f), cy + dp(3.4f), fillPaint);
+            c.drawRect(ncx + dp(2.4f), cy - dp(3.4f), ncx + dp(3.8f), cy + dp(3.4f), fillPaint);
         } else if ("S".equals(kind)) {
+            double rot = settingsGearT * (Math.PI * 0.5);
             c.drawCircle(cx, cy, dp(2.3f), strokePaint);
             for (int i = 0; i < 6; i++) {
-                double a = i * Math.PI / 3.0;
+                double a = rot + i * Math.PI / 3.0;
                 c.drawLine(
                         cx + (float) Math.cos(a) * dp(3.2f),
                         cy + (float) Math.sin(a) * dp(3.2f),
@@ -4056,6 +4305,9 @@ public class LiquidGlassOverlayView extends View {
             c.drawCircle(cx, cy - dp(0.8f), dp(3.4f), strokePaint);
             c.drawCircle(cx - dp(1.2f), cy - dp(1.1f), dp(0.75f), fillPaint);
             c.drawCircle(cx + dp(1.2f), cy - dp(1.1f), dp(0.75f), fillPaint);
+        }
+        if (btnSave != -1) {
+            c.restoreToCount(btnSave);
         }
     }
 
@@ -4085,6 +4337,20 @@ public class LiquidGlassOverlayView extends View {
     }
 
     private void drawArt(Canvas c, RectF rect, float radius, boolean isCircle, AppTheme th) {
+        // Ambient halo behind artwork when playing (skipped on OLED Stealth)
+        if (th.bg != AppTheme.BgStyle.STEALTH && media.playing && cachedUnitGlowC1 != null) {
+            float hr = rect.width() * 0.78f;
+            float pulse = 0.22f + 0.14f * (float) Math.sin((SystemClock.elapsedRealtime() - animStartMs) * 0.004);
+            glowPaint.setShader(cachedUnitGlowC1);
+            glowPaint.setAlpha(Math.round(pulse * 255f));
+            int hs = c.save();
+            c.translate(rect.centerX(), rect.centerY());
+            c.scale(hr, hr);
+            c.drawCircle(0f, 0f, 1f, glowPaint);
+            c.restoreToCount(hs);
+            glowPaint.setAlpha(255);
+        }
+
         int save = c.save();
         iconPath.reset();
         if (isCircle) {
@@ -4094,12 +4360,37 @@ public class LiquidGlassOverlayView extends View {
         }
         c.clipPath(iconPath);
 
-        if (media.artwork != null && !media.artwork.isRecycled()) {
+        boolean fading = (trackAnimT < 0.999f);
+        float te = trackAnimT * trackAnimT * (3f - 2f * trackAnimT);
+
+        if ((media.artwork != null && !media.artwork.isRecycled())
+                || (fading && prevArtwork != null && !prevArtwork.isRecycled())) {
             if (isCircle && media.playing) {
                 float angle = (float) (((SystemClock.elapsedRealtime() - animStartMs) * 0.022) % 360.0);
                 c.rotate(angle, rect.centerX(), rect.centerY());
             }
-            c.drawBitmap(media.artwork, null, rect, artPaint);
+            if (fading && prevArtwork != null && !prevArtwork.isRecycled()) {
+                float sOld = 1f - 0.12f * te;
+                int os = c.save();
+                c.scale(sOld, sOld, rect.centerX(), rect.centerY());
+                artPaint.setAlpha(Math.max(0, Math.min(255, Math.round((1f - te) * 255f))));
+                c.drawBitmap(prevArtwork, null, rect, artPaint);
+                c.restoreToCount(os);
+            }
+            if (media.artwork != null && !media.artwork.isRecycled()) {
+                if (fading) {
+                    float sNew = 1.10f - 0.10f * te;
+                    int ns = c.save();
+                    c.scale(sNew, sNew, rect.centerX(), rect.centerY());
+                    artPaint.setAlpha(Math.max(0, Math.min(255, Math.round(te * 255f))));
+                    c.drawBitmap(media.artwork, null, rect, artPaint);
+                    c.restoreToCount(ns);
+                } else {
+                    artPaint.setAlpha(255);
+                    c.drawBitmap(media.artwork, null, rect, artPaint);
+                }
+            }
+            artPaint.setAlpha(255);
         } else {
             fillPaint.setShader(null);
             fillPaint.setColor(rgba(255, 255, 255, 0.14f));
@@ -4550,6 +4841,569 @@ public class LiquidGlassOverlayView extends View {
         int g = stepChannel(Color.green(c1), Color.green(c2), t);
         int b = stepChannel(Color.blue(c1), Color.blue(c2), t);
         return Color.rgb(r, g, b);
+    }
+
+    private void ensureUnitShaders(int c1, int c2) {
+        if (cachedUnitWhiteGlow == null) {
+            cachedUnitWhiteGlow = new RadialGradient(
+                    0f, 0f, 1f,
+                    rgba(255, 255, 255, 0.34f), Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+            );
+        }
+        if (cachedUnitGlowC1 == null || c1 != unitGlowC1Color) {
+            unitGlowC1Color = c1;
+            cachedUnitGlowC1 = new RadialGradient(
+                    0f, 0f, 1f,
+                    withAlpha(c1, 0.42f), Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+            );
+        }
+        if (cachedUnitGlowC2 == null || c2 != unitGlowC2Color) {
+            unitGlowC2Color = c2;
+            cachedUnitGlowC2 = new RadialGradient(
+                    0f, 0f, 1f,
+                    withAlpha(c2, 0.36f), Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+            );
+        }
+    }
+
+    private void drawDynamicOptics(Canvas c, float w, float h, AppTheme th, int c1, int c2, float t) {
+        // Drifting dual-tone aurora orbs (zero per-frame shader allocations via translate+scale)
+        if (media.playing && (th.bg == AppTheme.BgStyle.AURORA || th.bg == AppTheme.BgStyle.BENTO
+                || th.bg == AppTheme.BgStyle.HYPER_OS || th.bg == AppTheme.BgStyle.LIFE_HUD
+                || th.bg == AppTheme.BgStyle.ASTRAL_EXPRESS)) {
+            if (cachedUnitGlowC1 != null) {
+                float ox = w * (0.20f + 0.14f * (float) Math.sin(t * 0.42));
+                float oy = h * (0.30f + 0.16f * (float) Math.cos(t * 0.31));
+                int s = c.save();
+                glowPaint.setShader(cachedUnitGlowC1);
+                glowPaint.setAlpha(th.bg == AppTheme.BgStyle.ASTRAL_EXPRESS ? 115 : 150);
+                c.translate(ox, oy);
+                c.scale(w * 0.56f, h * 0.86f);
+                c.drawCircle(0f, 0f, 1f, glowPaint);
+                c.restoreToCount(s);
+            }
+            if (cachedUnitGlowC2 != null) {
+                float ox = w * (0.82f + 0.12f * (float) Math.cos(t * 0.37));
+                float oy = h * (0.76f + 0.14f * (float) Math.sin(t * 0.27));
+                int s = c.save();
+                glowPaint.setShader(cachedUnitGlowC2);
+                glowPaint.setAlpha(th.bg == AppTheme.BgStyle.ASTRAL_EXPRESS ? 110 : 140);
+                c.translate(ox, oy);
+                c.scale(w * 0.52f, h * 0.82f);
+                c.drawCircle(0f, 0f, 1f, glowPaint);
+                c.restoreToCount(s);
+            }
+            glowPaint.setAlpha(255);
+        }
+
+        // Subtle drifting internal caustic light ribbon (skipped on OLED Stealth & Minecraft)
+        if (media.playing && th.bg != AppTheme.BgStyle.STEALTH && th.bg != AppTheme.BgStyle.MINECRAFT_GUI && cachedUnitWhiteGlow != null) {
+            float cx = w * (0.18f + 0.64f * (0.5f + 0.5f * (float) Math.sin(t * 0.28)));
+            int s = c.save();
+            glowPaint.setShader(cachedUnitWhiteGlow);
+            glowPaint.setAlpha(48);
+            c.translate(cx, h * 0.16f);
+            c.scale(w * 0.38f, h * 0.52f);
+            c.drawCircle(0f, 0f, 1f, glowPaint);
+            c.restoreToCount(s);
+            glowPaint.setAlpha(255);
+        }
+
+        // Expanding theme-switch luminous wave
+        if (themePulseT > 0.01f) {
+            float p = 1f - themePulseT;
+            float ease = 1f - (1f - p) * (1f - p) * (1f - p);
+            float maxR = (float) Math.sqrt(w * w + h * h) * 0.65f;
+            float rad = maxR * ease;
+            fillPaint.setShader(null);
+            fillPaint.setColor(withAlpha(c1, 0.11f * themePulseT));
+            c.drawCircle(w * 0.5f, h * 0.5f, rad, fillPaint);
+            strokePaint.setShader(null);
+            strokePaint.setStrokeWidth(dp(1.8f * themePulseT + 0.5f));
+            strokePaint.setColor(rgba(255, 255, 255, 0.38f * themePulseT));
+            c.drawCircle(w * 0.5f, h * 0.5f, rad, strokePaint);
+        }
+    }
+
+    private void drawThemeAmbientFx(Canvas c, float w, float h, AppTheme th, int c1, int c2, float t) {
+        boolean eco = (prefs.fpsMode == AppPrefs.FPS_ECO);
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+
+        switch (th.bg) {
+            case SILVER_FILIGREE: {
+                // 3 interlocking counter-rotating Clockwork gears (zero allocations)
+                float phase0 = t * 0.45f;
+                drawAnimatedGear(c, w - dp(19f), h - dp(15f), dp(13.5f), 10, phase0, rgba(219, 230, 245, 0.11f));
+                int gc2 = withAlpha(c2, 0.13f);
+                drawAnimatedGear(c, w - dp(38f), h - dp(8f), dp(9f), 8, -phase0 * (10f / 8f) + 0.39f, gc2);
+                drawAnimatedGear(c, w - dp(10f), h - dp(34f), dp(5.8f), 6, -phase0 * (10f / 6f) + 0.26f, gc2);
+                int n = eco ? 3 : 5;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * 0.075f + i * 0.23f);
+                    float px = w * (0.14f + ((i * 0.26f) % 0.74f)) + (float) Math.sin(t * 0.8 + i) * dp(2.5f);
+                    float py = h * (1.02f - prog * 1.06f);
+                    float fade = (float) Math.sin(prog * Math.PI);
+                    fillPaint.setColor(withAlpha(c2, 0.30f * fade));
+                    c.drawCircle(px, py, dp(1.0f), fillPaint);
+                }
+                break;
+            }
+            case ASTRAL_EXPRESS: {
+                // Orbiting golden bead on gold arc
+                double ba = -2.2 + t * 0.38;
+                float ecx = w * 0.82f, ecy = h * 0.35f, erx = w * 0.48f, ery = h * 0.85f;
+                float bx = ecx + (float) Math.cos(ba) * erx;
+                float by = ecy + (float) Math.sin(ba) * ery;
+                fillPaint.setColor(withAlpha(c1, 0.26f));
+                c.drawCircle(bx, by, dp(3.4f), fillPaint);
+                fillPaint.setColor(withAlpha(c1, 0.96f));
+                c.drawCircle(bx, by, dp(1.5f), fillPaint);
+                // 3 twinkling 4-point Honkai starbursts (zero allocations)
+                drawStarburst(c, w * 0.74f, Math.min(dp(12f), h * 0.34f), dp(3.8f), t, 0f, c1);
+                drawStarburst(c, w * 0.89f, Math.min(dp(19f), h * 0.62f), dp(3.0f), t, 2.1f, c2);
+                drawStarburst(c, w * 0.60f, Math.max(dp(9f), h - dp(15f)), dp(2.7f), t, 4.2f, c1);
+                // Periodic diagonal warp comets
+                if (media.playing) {
+                    for (int i = 0; i < 2; i++) {
+                        float cyc = frac01(t * 0.28f + i * 0.52f);
+                        if (cyc < 0.32f) {
+                            float p = cyc / 0.32f;
+                            float fade = (float) Math.sin(p * Math.PI);
+                            float hx = w * (0.14f + i * 0.34f + p * 0.58f);
+                            float hy = h * (0.06f + i * 0.18f + p * 0.52f);
+                            strokePaint.setStrokeWidth(dp(1.1f));
+                            strokePaint.setColor(withAlpha(i == 0 ? c1 : c2, 0.54f * fade));
+                            c.drawLine(hx - dp(15f), hy - dp(10f), hx, hy, strokePaint);
+                            fillPaint.setColor(rgba(255, 252, 240, 0.88f * fade));
+                            c.drawCircle(hx, hy, dp(1.1f), fillPaint);
+                        }
+                    }
+                }
+                break;
+            }
+            case AERO_GLASS: {
+                float sx = -w * 0.25f + frac01(t * 0.09f) * (w * 1.5f);
+                strokePaint.setStrokeWidth(dp(14f));
+                strokePaint.setColor(rgba(255, 255, 255, 0.075f));
+                c.drawLine(sx, -dp(8f), sx + w * 0.22f, h + dp(8f), strokePaint);
+                int n = eco ? 4 : 7;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * (0.09f + 0.02f * (i % 3)) + i * 0.16f);
+                    float bx = w * (0.10f + ((i * 0.23f + 0.07f) % 0.82f)) + (float) Math.sin(t * 1.4 + i * 1.8) * dp(3.5f);
+                    float by = h * (1.08f - prog * 1.2f);
+                    float br = dp(2.2f + (i % 3) * 1.3f);
+                    float fade = (float) Math.sin(prog * Math.PI);
+                    fillPaint.setColor(rgba(192, 245, 255, 0.11f * fade));
+                    c.drawCircle(bx, by, br, fillPaint);
+                    strokePaint.setStrokeWidth(dp(0.7f));
+                    strokePaint.setColor(rgba(255, 255, 255, 0.36f * fade));
+                    c.drawCircle(bx, by, br, strokePaint);
+                    fillPaint.setColor(rgba(255, 255, 255, 0.56f * fade));
+                    c.drawCircle(bx - br * 0.34f, by - br * 0.34f, Math.max(dp(0.5f), br * 0.24f), fillPaint);
+                }
+                break;
+            }
+            case MYTHIC_CREST: {
+                int n = eco ? 4 : 7;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * (0.12f + 0.02f * (i % 3)) + i * 0.17f);
+                    float px = w * (0.10f + ((i * 0.24f) % 0.80f)) + (float) Math.sin(t * 1.5 + i * 1.6) * dp(3f);
+                    float py = h * (1.04f - prog * 1.12f);
+                    float fade = (float) Math.sin(prog * Math.PI);
+                    fillPaint.setColor(withAlpha(i % 2 == 0 ? c1 : c2, 0.36f * fade));
+                    c.drawCircle(px, py, dp(1.0f + (i % 2) * 0.45f), fillPaint);
+                }
+                float ms = Math.max(dp(16f), Math.min(dp(34f), h * 0.52f));
+                float mx = w - ms - dp(9f);
+                float my = (h - ms) * 0.52f;
+                float pulse = frac01(t * 1.1f);
+                strokePaint.setStrokeWidth(dp(0.75f));
+                strokePaint.setColor(rgba(156, 61, 255, 0.55f * (1f - pulse)));
+                c.drawCircle(mx + ms * 0.32f, my + ms * 0.32f, dp(1.4f + pulse * 3.5f), strokePaint);
+                float tp = frac01(t * 1.1f + 0.5f);
+                strokePaint.setColor(rgba(15, 194, 132, 0.55f * (1f - tp)));
+                c.drawCircle(mx + ms * 0.68f, my + ms * 0.68f, dp(1.4f + tp * 3.5f), strokePaint);
+                break;
+            }
+            case TACTICAL_HUD: {
+                float ms = Math.max(dp(16f), Math.min(dp(34f), h * 0.52f));
+                float rcx = w - ms * 0.5f - dp(9f);
+                float rcy = h * 0.52f;
+                float rr = ms * 0.46f;
+                double ang = t * 1.7;
+                for (int s = 0; s < 4; s++) {
+                    double a = ang - s * 0.16;
+                    strokePaint.setStrokeWidth(dp(s == 0 ? 1.1f : 0.8f));
+                    strokePaint.setColor(withAlpha(c2, 0.28f * (1f - s * 0.24f)));
+                    c.drawLine(rcx, rcy, rcx + (float) Math.cos(a) * rr, rcy + (float) Math.sin(a) * rr, strokePaint);
+                }
+                float ping = frac01(t * 0.9f);
+                float px = rcx + rr * 0.42f, py = rcy - rr * 0.28f;
+                strokePaint.setStrokeWidth(dp(0.75f));
+                strokePaint.setColor(withAlpha(c2, 0.45f * (1f - ping)));
+                c.drawCircle(px, py, dp(1.1f + ping * 3.5f), strokePaint);
+                fillPaint.setColor(withAlpha(c2, 0.72f));
+                c.drawCircle(px, py, dp(1.1f), fillPaint);
+                break;
+            }
+            case MINECRAFT_GUI: {
+                int n = eco ? 3 : 6;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * (0.10f + 0.02f * (i % 3)) + i * 0.19f);
+                    float px = Math.round(w * (0.12f + ((i * 0.24f) % 0.78f)) + (float) Math.sin(t * 1.5 + i) * dp(2f));
+                    float py = Math.round(h * (1.04f - prog * 1.12f));
+                    float sz = dp(i % 2 == 0 ? 3.2f : 2.4f);
+                    float fade = (float) Math.sin(prog * Math.PI);
+                    fillPaint.setColor(i % 3 == 0 ? rgba(158, 250, 56, 0.42f * fade) : withAlpha(i % 3 == 1 ? c1 : c2, 0.42f * fade));
+                    c.drawRect(px, py, px + sz, py + sz, fillPaint);
+                    strokePaint.setStrokeWidth(dp(0.65f));
+                    strokePaint.setColor(rgba(0, 0, 0, 0.36f * fade));
+                    c.drawRect(px, py, px + sz, py + sz, strokePaint);
+                }
+                break;
+            }
+            case FROST_SLAB: {
+                float shim = 0.5f + 0.5f * (float) Math.sin(t * 1.8);
+                strokePaint.setStrokeWidth(dp(1.2f));
+                strokePaint.setColor(withAlpha(c1, 0.20f + 0.22f * shim));
+                c.drawLine(dp(12f), dp(2f), w - dp(12f), dp(2f), strokePaint);
+                int n = eco ? 4 : 7;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * (0.08f + 0.012f * (i % 3)) + i * 0.17f);
+                    float px = ((i * 0.19f + prog * 0.14f) % 0.96f + 0.02f) * w;
+                    float py = -dp(3f) + prog * (h + dp(8f));
+                    float d = dp(1.3f + (i % 2) * 0.6f);
+                    float fade = (float) Math.sin(prog * Math.PI);
+                    fillPaint.setColor(rgba(230, 248, 255, 0.32f * fade));
+                    iconPath.reset();
+                    iconPath.moveTo(px, py - d);
+                    iconPath.lineTo(px + d * 0.75f, py);
+                    iconPath.lineTo(px, py + d);
+                    iconPath.lineTo(px - d * 0.75f, py);
+                    iconPath.close();
+                    c.drawPath(iconPath, fillPaint);
+                }
+                break;
+            }
+            case CYBER_HUD: {
+                if (media.playing) {
+                    float sy = frac01(t * 0.38f) * (h + dp(12f)) - dp(6f);
+                    fillPaint.setColor(withAlpha(c1, 0.12f));
+                    c.drawRect(0f, sy - dp(5f), w, sy + dp(5f), fillPaint);
+                    strokePaint.setStrokeWidth(dp(0.9f));
+                    strokePaint.setColor(withAlpha(c2, 0.28f));
+                    c.drawLine(0f, sy, w, sy, strokePaint);
+                }
+                int ticks = eco ? 3 : 5;
+                for (int i = 0; i < ticks; i++) {
+                    float ty = dp(8f) + i * (Math.max(dp(8f), h - dp(16f)) / ticks);
+                    boolean on = Math.sin(t * 4.5 + i * 1.7) > 0.15;
+                    fillPaint.setColor(on ? withAlpha(i % 2 == 0 ? c1 : c2, 0.44f) : rgba(255, 255, 255, 0.08f));
+                    c.drawRect(w - dp(4f), ty, w - dp(1.5f), ty + dp(1.3f), fillPaint);
+                }
+                break;
+            }
+            case ZZZ_STREET: {
+                if (media.playing) {
+                    float off = (t * dp(22f)) % dp(8f);
+                    strokePaint.setStrokeWidth(dp(1.8f));
+                    strokePaint.setColor(withAlpha(c1, 0.16f));
+                    for (float sx = -dp(8f) + off; sx < w + dp(8f); sx += dp(8f)) {
+                        c.drawLine(sx + dp(2.5f), 0f, sx, dp(4.5f), strokePaint);
+                    }
+                    int n = eco ? 2 : 4;
+                    for (int i = 0; i < n; i++) {
+                        float cyc = frac01(t * 1.6f + i * 0.37f);
+                        if (cyc < 0.25f) {
+                            float a = 1f - cyc / 0.25f;
+                            float px = w * (0.18f + ((i * 0.29f) % 0.68f));
+                            float py = h * (0.25f + ((i * 0.41f) % 0.55f));
+                            strokePaint.setStrokeWidth(dp(1.1f));
+                            strokePaint.setColor(withAlpha(i % 2 == 0 ? c1 : c2, 0.65f * a));
+                            c.drawLine(px - dp(2.8f), py + dp(1.2f), px + dp(2.8f), py - dp(1.2f), strokePaint);
+                        }
+                    }
+                }
+                break;
+            }
+            case HORIZON: {
+                for (int i = 0; i < 4; i++) {
+                    float phase = 0.5f + 0.5f * (float) Math.sin(t * 2.4 + i * 1.2);
+                    float y = h * (0.64f + i * 0.08f);
+                    float hw = w * (0.28f - i * 0.04f) * (0.85f + 0.25f * phase);
+                    strokePaint.setStrokeWidth(dp(0.85f));
+                    strokePaint.setColor(withAlpha(c1, 0.12f + 0.10f * phase));
+                    c.drawLine(w * 0.5f - hw, y, w * 0.5f + hw, y, strokePaint);
+                }
+                int n = eco ? 3 : 5;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * 0.11f + i * 0.21f);
+                    float px = w * (0.18f + ((i * 0.22f) % 0.66f)) + (float) Math.sin(t * 1.2 + i) * dp(3f);
+                    float py = h * (0.95f - prog * 0.9f);
+                    fillPaint.setColor(withAlpha(c2, 0.28f * (float) Math.sin(prog * Math.PI)));
+                    c.drawCircle(px, py, dp(1.15f), fillPaint);
+                }
+                break;
+            }
+            case VINYL_DECK: {
+                int n = eco ? 3 : 5;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * 0.055f + i * 0.23f);
+                    float px = w * (0.15f + ((i * 0.31f) % 0.72f));
+                    float py = h * (1.05f - prog * 1.12f);
+                    fillPaint.setColor(withAlpha(c1, 0.22f * (float) Math.sin(prog * Math.PI)));
+                    c.drawCircle(px, py, dp(0.95f), fillPaint);
+                }
+                break;
+            }
+            case BENTO: {
+                int n = eco ? 3 : 6;
+                for (int i = 0; i < n; i++) {
+                    float px = w * (0.10f + ((i * 0.16f + 0.08f) % 0.82f)) + (float) Math.sin(t * 0.4 + i) * dp(3f);
+                    float py = h * (0.20f + ((i * 0.29f + 0.12f) % 0.68f)) + (float) Math.cos(t * 0.9 + i * 1.7) * dp(3.5f);
+                    float tw = 0.45f + 0.55f * (0.5f + 0.5f * (float) Math.sin(t * 2.1 + i * 1.9));
+                    int col = (i % 3 == 0) ? rgba(243, 139, 168, 0.22f * tw)
+                            : (i % 3 == 1) ? rgba(250, 179, 135, 0.22f * tw) : rgba(166, 227, 161, 0.22f * tw);
+                    fillPaint.setColor(col);
+                    c.drawCircle(px, py, dp(1.2f * tw + 0.6f), fillPaint);
+                }
+                break;
+            }
+            case LIFE_HUD: {
+                int n = eco ? 3 : 6;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * (0.09f + 0.015f * (i % 3)) + i * 0.18f);
+                    float px = w * (0.12f + ((i * 0.23f) % 0.78f)) + (float) Math.sin(t * 0.9 + i) * dp(3f);
+                    float py = h * (1.05f - prog * 1.12f);
+                    float fade = (float) Math.sin(prog * Math.PI);
+                    float dh = dp(2.4f + (i % 2) * 1.1f), dw = dh * 0.56f;
+                    fillPaint.setColor(i % 2 == 0 ? rgba(71, 230, 107, 0.22f * fade) : withAlpha(c2, 0.20f * fade));
+                    iconPath.reset();
+                    iconPath.moveTo(px, py - dh);
+                    iconPath.lineTo(px + dw, py);
+                    iconPath.lineTo(px, py + dh);
+                    iconPath.lineTo(px - dw, py);
+                    iconPath.close();
+                    c.drawPath(iconPath, fillPaint);
+                }
+                break;
+            }
+            case YT_MUSIC: {
+                if (media.playing && cachedUnitGlowC1 != null) {
+                    float sx = w * (0.5f + 0.35f * (float) Math.sin(t * 0.45));
+                    int s = c.save();
+                    glowPaint.setShader(cachedUnitGlowC1);
+                    glowPaint.setAlpha(95);
+                    c.translate(sx, 0f);
+                    c.scale(w * 0.36f, h * 0.80f);
+                    c.drawCircle(0f, 0f, 1f, glowPaint);
+                    c.restoreToCount(s);
+                    glowPaint.setAlpha(255);
+                }
+                int n = eco ? 3 : 5;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * 0.12f + i * 0.21f);
+                    float px = w * (0.12f + ((i * 0.28f) % 0.78f));
+                    float py = h * (1.02f - prog * 1.08f);
+                    fillPaint.setColor(withAlpha(c1, 0.28f * (float) Math.sin(prog * Math.PI)));
+                    c.drawCircle(px, py, dp(1.0f), fillPaint);
+                }
+                break;
+            }
+            case HYPER_OS: {
+                if (h >= dp(28f)) {
+                    int segs = eco ? 10 : 16;
+                    float step = w / segs;
+                    float baseY = h * 0.72f;
+                    float amp = dp(3.5f);
+                    strokePaint.setStrokeWidth(dp(1.1f));
+                    strokePaint.setColor(withAlpha(c1, 0.16f));
+                    wavePath.reset();
+                    wavePath.moveTo(0f, baseY + (float) Math.sin(t * 2.2) * amp);
+                    for (int s = 1; s <= segs; s++) {
+                        wavePath.lineTo(s * step, baseY + (float) Math.sin(s * 0.45 - t * 2.2) * amp);
+                    }
+                    c.drawPath(wavePath, strokePaint);
+                }
+                break;
+            }
+            case VINTAGE_DECK: {
+                float glow = 0.10f + 0.06f * (0.5f + 0.5f * (float) Math.sin(t * 2.0));
+                if (cachedUnitGlowC1 != null) {
+                    int s = c.save();
+                    glowPaint.setShader(cachedUnitGlowC1);
+                    glowPaint.setAlpha(Math.round(glow * 255f));
+                    c.translate(w * 0.5f, h * 0.88f);
+                    c.scale(w * 0.42f, h * 0.46f);
+                    c.drawCircle(0f, 0f, 1f, glowPaint);
+                    c.restoreToCount(s);
+                    glowPaint.setAlpha(255);
+                }
+                break;
+            }
+            case DISCORD_CLIENT: {
+                if (media.playing) {
+                    float p = frac01(t * 0.65f);
+                    strokePaint.setStrokeWidth(dp(0.85f));
+                    strokePaint.setColor(withAlpha(c2, 0.28f * (1f - p)));
+                    c.drawCircle(dp(2.5f), h * 0.5f, dp(2.5f) + p * dp(14f), strokePaint);
+                }
+                break;
+            }
+            case WHATSAPP: {
+                int n = eco ? 3 : 5;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * 0.08f + i * 0.22f);
+                    float px = w * (0.16f + ((i * 0.25f) % 0.72f));
+                    float py = h * (0.98f - prog * 0.96f);
+                    fillPaint.setColor(withAlpha(c1, 0.22f * (float) Math.sin(prog * Math.PI)));
+                    c.drawCircle(px, py, dp(1.1f), fillPaint);
+                }
+                break;
+            }
+            case STEALTH: {
+                float br = 0.04f + 0.04f * (0.5f + 0.5f * (float) Math.sin(t * 1.4));
+                fillPaint.setColor(withAlpha(c1, br));
+                c.drawCircle(dp(7f), dp(7f), dp(1.0f), fillPaint);
+                fillPaint.setColor(withAlpha(c2, br));
+                c.drawCircle(w - dp(7f), h - dp(7f), dp(1.0f), fillPaint);
+                break;
+            }
+            default: { // AURORA
+                int n = eco ? 3 : 6;
+                for (int i = 0; i < n; i++) {
+                    float prog = frac01(t * (0.07f + 0.015f * (i % 3)) + i * 0.19f);
+                    float px = w * (0.12f + ((i * 0.27f + 0.15f) % 0.78f)) + (float) Math.sin(t * 0.6 + i * 2.1) * dp(4f);
+                    float py = h * (1.08f - prog * 1.18f);
+                    float fade = (float) Math.sin(prog * Math.PI);
+                    fillPaint.setColor(withAlpha(i % 2 == 0 ? c1 : c2, 0.19f * fade));
+                    c.drawCircle(px, py, dp(1.5f + (i % 3) * 0.9f), fillPaint);
+                }
+                break;
+            }
+        }
+    }
+
+    private void drawAnimatedGear(Canvas c, float gcx, float gcy, float gr, int teeth, float ph, int gc) {
+        strokePaint.setColor(gc);
+        fillPaint.setColor(gc);
+        strokePaint.setStrokeWidth(dp(1.4f));
+        c.drawCircle(gcx, gcy, gr, strokePaint);
+        strokePaint.setStrokeWidth(dp(0.8f));
+        c.drawCircle(gcx, gcy, gr * 0.56f, strokePaint);
+        c.drawCircle(gcx, gcy, gr * 0.20f, fillPaint);
+        strokePaint.setStrokeWidth(dp(1.6f));
+        for (int ti = 0; ti < teeth; ti++) {
+            double a = ph + ti * (2.0 * Math.PI / teeth);
+            c.drawLine(
+                    gcx + (float) Math.cos(a) * (gr - dp(0.7f)),
+                    gcy + (float) Math.sin(a) * (gr - dp(0.7f)),
+                    gcx + (float) Math.cos(a) * (gr + dp(2.3f)),
+                    gcy + (float) Math.sin(a) * (gr + dp(2.3f)),
+                    strokePaint
+            );
+        }
+        strokePaint.setStrokeWidth(dp(0.75f));
+        for (int sp = 0; sp < 4; sp++) {
+            double a = ph + sp * (Math.PI * 0.5);
+            c.drawLine(
+                    gcx + (float) Math.cos(a) * (gr * 0.20f),
+                    gcy + (float) Math.sin(a) * (gr * 0.20f),
+                    gcx + (float) Math.cos(a) * (gr - dp(0.7f)),
+                    gcy + (float) Math.sin(a) * (gr - dp(0.7f)),
+                    strokePaint
+            );
+        }
+    }
+
+    private void drawStarburst(Canvas c, float sx, float sy, float baseLen, float t, float phaseOff, int col) {
+        float pulse = 0.78f + 0.40f * (0.5f + 0.5f * (float) Math.sin(t * 2.2 + phaseOff));
+        float sl = baseLen * pulse;
+        float tw = sl * 0.24f;
+        fillPaint.setColor(withAlpha(col, 0.66f + 0.24f * pulse));
+        iconPath.reset();
+        iconPath.moveTo(sx, sy - sl);
+        iconPath.lineTo(sx + tw, sy - tw);
+        iconPath.lineTo(sx + sl, sy);
+        iconPath.lineTo(sx + tw, sy + tw);
+        iconPath.lineTo(sx, sy + sl);
+        iconPath.lineTo(sx - tw, sy + tw);
+        iconPath.lineTo(sx - sl, sy);
+        iconPath.lineTo(sx - tw, sy - tw);
+        iconPath.close();
+        c.drawPath(iconPath, fillPaint);
+        fillPaint.setColor(rgba(255, 250, 235, 0.95f));
+        c.drawCircle(sx, sy, dp(0.85f) * pulse, fillPaint);
+    }
+
+    private void drawRipples(Canvas c) {
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+        for (int i = 0; i < ripples.length; i++) {
+            Ripple rp = ripples[i];
+            if (!rp.active) continue;
+            float p = clamp01(rp.age / rp.duration);
+            float ease = 1f - (1f - p) * (1f - p) * (1f - p);
+            float fade = (float) Math.pow(1f - p, 1.4);
+            float rad = Math.max(dp(1f), rp.maxR * ease);
+            fillPaint.setColor(withAlpha(rp.color, 0.16f * fade));
+            c.drawCircle(rp.x, rp.y, rad, fillPaint);
+            strokePaint.setStrokeWidth(dp(1.0f));
+            strokePaint.setColor(rgba(255, 255, 255, 0.34f * fade));
+            c.drawCircle(rp.x, rp.y, rad, strokePaint);
+        }
+    }
+
+    private void drawScrubPreview(Canvas c, float w, float h, AppTheme th) {
+        RectF hit;
+        String label;
+        float ratio;
+        if (activeSlider == HIT_PROGRESS && media.connected && media.durationMs > 0L) {
+            hit = rProgress;
+            long pos = media.extrapolatedPositionMs();
+            ratio = clamp01(pos / (float) media.durationMs);
+            label = formatTime(pos);
+        } else if (activeSlider == HIT_VOLUME && audioManager != null) {
+            hit = rVolume;
+            int curV = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int maxV = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            ratio = clamp01(curV / (float) maxV);
+            label = Math.round(ratio * 100f) + "%";
+        } else if (activeSlider == HIT_OPACITY) {
+            hit = rOpacity;
+            ratio = clamp01((prefs.opacity - 0.10f) / 0.85f);
+            label = Math.round(prefs.opacity * 100f) + "%";
+        } else {
+            return;
+        }
+        float bw = dp(32f);
+        float bh = dp(14.5f);
+        float cx = Math.max(bw * 0.5f + dp(4f), Math.min(w - bw * 0.5f - dp(4f), hit.left + hit.width() * ratio));
+        float by = Math.max(dp(3f), hit.top - bh - dp(2.5f));
+        tmpRect.set(cx - bw * 0.5f, by, cx + bw * 0.5f, by + bh);
+        int acc = effAccent1(th);
+        fillPaint.setShader(null);
+        fillPaint.setColor(withAlpha(th.toastBg, 0.95f));
+        c.drawRoundRect(tmpRect, dp(4.5f), dp(4.5f), fillPaint);
+        strokePaint.setShader(null);
+        strokePaint.setStrokeWidth(dp(0.85f));
+        strokePaint.setColor(withAlpha(acc, 0.85f));
+        c.drawRoundRect(tmpRect, dp(4.5f), dp(4.5f), strokePaint);
+        textPaint.setTypeface(tfBold(th));
+        textPaint.setTextSize(textDp(th, 7.6f));
+        textPaint.setColor(Color.WHITE);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        c.drawText(label, cx, tmpRect.centerY() - (fm.ascent + fm.descent) * 0.5f, textPaint);
+    }
+
+    private static float frac01(float v) {
+        float r = v - (float) Math.floor(v);
+        return r < 0f ? r + 1f : r;
     }
 
     private static int stepChannel(int cur, int target, float t) {

@@ -4,7 +4,7 @@ use crate::theme::{
 };
 use crate::ui_layout::{
     compute_layout, extract_dual_palette_from_bgra, format_time, lerp, smoothstep, ChipId,
-    HitTarget, Layout, RectF, Rgb, SettingsTab, UiMode, UiState, CARD_W,
+    DragSlider, HitTarget, Layout, RectF, Rgb, SettingsTab, UiMode, UiState, CARD_W,
 };
 use std::f32::consts::PI;
 use windows::core::{Interface, PCWSTR};
@@ -156,6 +156,7 @@ pub struct GlassRenderer {
     art_track_key: String,
     art_bytes_sig: Option<(usize, u64)>,
     art_bitmap: Option<ID2D1Bitmap>,
+    prev_art_bitmap: Option<ID2D1Bitmap>,
     pill_layouts: [Layout; 3],
     card_layout: Layout,
     cached_title: String,
@@ -350,6 +351,7 @@ impl GlassRenderer {
                 art_track_key: String::new(),
                 art_bytes_sig: None,
                 art_bitmap: None,
+                prev_art_bitmap: None,
                 pill_layouts: [
                     compute_layout(UiMode::Pill, PillSize::Nano),
                     compute_layout(UiMode::Pill, PillSize::Mini),
@@ -424,9 +426,19 @@ impl GlassRenderer {
         {
             return None;
         }
+        let track_changed = track_key != self.art_track_key;
+        if track_changed {
+            if let Some(old) = self.art_bitmap.take() {
+                self.prev_art_bitmap = Some(old);
+            }
+        }
         self.art_track_key = track_key.to_string();
         self.art_bytes_sig = sig;
-        self.art_bitmap = None;
+        if !track_changed {
+            if let Some(old) = self.art_bitmap.take() {
+                self.prev_art_bitmap = Some(old);
+            }
+        }
 
         let raw = bytes?;
         if raw.is_empty() {
@@ -722,9 +734,14 @@ impl GlassRenderer {
             let base_col = rgb_a(pal.base_rgb, base_alpha);
             self.d2d_ctx.FillRoundedRectangle(&outer_rr, self.brush(base_col));
 
-            // 2. Theme-Specific Background & Surface Architecture
+                    // 2. Theme-Specific Background & Surface Architecture
+            let anim_t = if ui.media.playing {
+                ui.anim_epoch.elapsed().as_secs_f32()
+            } else {
+                0.0
+            };
             let breath = if ui.media.playing {
-                0.9 + 0.16 * (ui.anim_epoch.elapsed().as_secs_f32() * 0.75).sin()
+                0.90 + 0.16 * (anim_t * 0.75).sin() + 0.14 * ui.beat_pulse
             } else {
                 0.92
             };
@@ -764,10 +781,12 @@ impl GlassRenderer {
                     {
                         self.d2d_ctx.FillRoundedRectangle(&outer_rr, &lin);
                     }
+                    let o1x = gx + gw * (0.18 + 0.13 * (anim_t * 0.42).sin());
+                    let o1y = gh * (0.30 + 0.16 * (anim_t * 0.31).cos());
                     let g1_stops = [
                         D2D1_GRADIENT_STOP {
                             position: 0.0,
-                            color: rgb_a(c1, 0.34 * breath * ts),
+                            color: rgb_a(c1, 0.36 * breath * ts),
                         },
                         D2D1_GRADIENT_STOP {
                             position: 1.0,
@@ -775,17 +794,19 @@ impl GlassRenderer {
                         },
                     ];
                     if let Ok(rad1) = self.create_radial_brush(
-                        pt(gx + gw * 0.18, gh * 0.30),
-                        gw * 0.52,
-                        gh * 0.85,
+                        pt(o1x, o1y),
+                        gw * 0.54,
+                        gh * 0.88,
                         &g1_stops,
                     ) {
                         self.d2d_ctx.FillRoundedRectangle(&outer_rr, &rad1);
                     }
+                    let o2x = gx + gw * (0.84 + 0.11 * (anim_t * 0.37).cos());
+                    let o2y = gh * (0.76 + 0.15 * (anim_t * 0.27).sin());
                     let g2_stops = [
                         D2D1_GRADIENT_STOP {
                             position: 0.0,
-                            color: rgb_a(c2, 0.28 * breath * ts),
+                            color: rgb_a(c2, 0.30 * breath * ts),
                         },
                         D2D1_GRADIENT_STOP {
                             position: 1.0,
@@ -793,12 +814,35 @@ impl GlassRenderer {
                         },
                     ];
                     if let Ok(rad2) = self.create_radial_brush(
-                        pt(gx + gw * 0.86, gh * 0.78),
-                        gw * 0.50,
-                        gh * 0.82,
+                        pt(o2x, o2y),
+                        gw * 0.52,
+                        gh * 0.85,
                         &g2_stops,
                     ) {
                         self.d2d_ctx.FillRoundedRectangle(&outer_rr, &rad2);
+                    }
+                    if ui.media.playing {
+                        let o3x = gx + gw * (0.50 + 0.18 * (anim_t * 0.29 + 1.3).sin());
+                        let o3y = gh * (0.22 + 0.12 * (anim_t * 0.36).sin());
+                        let blend = c1.lerp(c2, 0.5 + 0.3 * (anim_t * 0.5).sin());
+                        let g3_stops = [
+                            D2D1_GRADIENT_STOP {
+                                position: 0.0,
+                                color: rgb_a(blend, (0.14 + 0.12 * ui.beat_pulse) * ts),
+                            },
+                            D2D1_GRADIENT_STOP {
+                                position: 1.0,
+                                color: rgb_a(blend, 0.0),
+                            },
+                        ];
+                        if let Ok(rad3) = self.create_radial_brush(
+                            pt(o3x, o3y),
+                            gw * 0.42,
+                            gh * 0.65,
+                            &g3_stops,
+                        ) {
+                            self.d2d_ctx.FillRoundedRectangle(&outer_rr, &rad3);
+                        }
                     }
                     // Bento inner sub-card framing Row 1 & Row 3 + Catppuccin pastel window dots
                     if design.bg == BgStyle::Bento {
@@ -1717,14 +1761,16 @@ impl GlassRenderer {
                     ) {
                         self.d2d_ctx.FillRoundedRectangle(&outer_rr, &spot);
                     }
-                    // Subtle interlocking Victorian clockwork gears silhouette (procedural, low opacity)
-                    let gear_br = self.brush(rgba(0.86, 0.90, 0.96, 0.085));
-                    let gear_g_br = self.brush(rgb_a(c2, 0.095));
+                    // Interlocking animated Victorian clockwork gears (counter-rotating with tooth mesh)
+                    let gear_br = self.brush(rgba(0.86, 0.90, 0.96, 0.105));
+                    let gear_g_br = self.brush(rgb_a(c2, 0.125));
+                    let phase0 = anim_t * 0.45;
                     let gears = [
-                        (gx + gw - 26.0, gh - 20.0, 18.0f32, 10usize, gear_br),
-                        (gx + gw - 52.0, gh - 10.0, 12.0f32, 8usize, gear_g_br),
+                        (gx + gw - 26.0, gh - 20.0, 18.0f32, 10usize, phase0, gear_br),
+                        (gx + gw - 52.0, gh - 10.0, 12.0f32, 8usize, -phase0 * (10.0 / 8.0) + 0.39, gear_g_br),
+                        (gx + gw - 14.0, gh - 46.0, 7.5f32, 6usize, -phase0 * (10.0 / 6.0) + 0.26, gear_g_br),
                     ];
-                    for (gcx, gcy, gr, teeth, gbr) in gears {
+                    for (gcx, gcy, gr, teeth, phase, gbr) in gears {
                         let ring = D2D1_ELLIPSE { point: pt(gcx, gcy), radiusX: gr, radiusY: gr };
                         self.d2d_ctx.DrawEllipse(&ring, gbr, 2.0, None);
                         let inner_r = gr * 0.56;
@@ -1733,7 +1779,7 @@ impl GlassRenderer {
                         let hub = D2D1_ELLIPSE { point: pt(gcx, gcy), radiusX: gr * 0.20, radiusY: gr * 0.20 };
                         self.d2d_ctx.FillEllipse(&hub, gbr);
                         for t in 0..teeth {
-                            let a = t as f32 * (2.0 * PI / teeth as f32);
+                            let a = phase + t as f32 * (2.0 * PI / teeth as f32);
                             self.d2d_ctx.DrawLine(
                                 pt(gcx + a.cos() * (gr - 1.0), gcy + a.sin() * (gr - 1.0)),
                                 pt(gcx + a.cos() * (gr + 3.2), gcy + a.sin() * (gr + 3.2)),
@@ -1743,7 +1789,7 @@ impl GlassRenderer {
                             );
                         }
                         for sp in 0..4 {
-                            let a = sp as f32 * (PI * 0.5);
+                            let a = phase + sp as f32 * (PI * 0.5);
                             self.d2d_ctx.DrawLine(
                                 pt(gcx + a.cos() * (gr * 0.20), gcy + a.sin() * (gr * 0.20)),
                                 pt(gcx + a.cos() * (gr - 1.0), gcy + a.sin() * (gr - 1.0)),
@@ -1994,17 +2040,20 @@ impl GlassRenderer {
                         radiusY: gh * 0.72,
                     };
                     self.d2d_ctx.DrawEllipse(&cyan_arc, self.brush(rgb_a(c2, 0.15)), 0.9, None);
-                    // Glowing golden orbital bead on the gold arc
-                    let bead_a = -2.2f32;
+                    // Glowing golden orbital bead orbiting smoothly along the gold arc
+                    let bead_a = -2.2f32 + anim_t * 0.38;
+                    let bead_pt = pt(
+                        gold_arc.point.x + bead_a.cos() * gold_arc.radiusX,
+                        gold_arc.point.y + bead_a.sin() * gold_arc.radiusY,
+                    );
+                    let bead_halo = D2D1_ELLIPSE { point: bead_pt, radiusX: 4.5, radiusY: 4.5 };
+                    self.d2d_ctx.FillEllipse(&bead_halo, self.brush(rgb_a(c1, 0.24)));
                     let bead = D2D1_ELLIPSE {
-                        point: pt(
-                            gold_arc.point.x + bead_a.cos() * gold_arc.radiusX,
-                            gold_arc.point.y + bead_a.sin() * gold_arc.radiusY,
-                        ),
+                        point: bead_pt,
                         radiusX: 2.0,
                         radiusY: 2.0,
                     };
-                    self.d2d_ctx.FillEllipse(&bead, self.brush(rgb_a(c1, 0.92)));
+                    self.d2d_ctx.FillEllipse(&bead, self.brush(rgb_a(c1, 0.96)));
                     // Constellation network in upper-right sky
                     let nodes = [
                         pt(gx + gw * 0.64, (gh * 0.22).max(8.0)),
@@ -2022,20 +2071,22 @@ impl GlassRenderer {
                         let d = D2D1_ELLIPSE { point: n, radiusX: 1.2, radiusY: 1.2 };
                         self.d2d_ctx.FillEllipse(&d, star_br);
                     }
-                    // 3 sleek 4-point tapered Honkai starbursts (✦)
+                    // 3 sleek twinkling 4-point tapered Honkai starbursts (✦)
                     let sparkles = [
-                        (gx + gw * 0.74, 18.0f32.min(gh * 0.34), 5.2f32, c1),
-                        (gx + gw * 0.89, 26.0f32.min(gh * 0.62), 4.0f32, c2),
-                        (gx + gw * 0.60, (gh - 20.0).max(12.0), 3.6f32, c1),
+                        (gx + gw * 0.74, 18.0f32.min(gh * 0.34), 5.2f32, c1, 0.0f32),
+                        (gx + gw * 0.89, 26.0f32.min(gh * 0.62), 4.0f32, c2, 2.1f32),
+                        (gx + gw * 0.60, (gh - 20.0).max(12.0), 3.6f32, c1, 4.2f32),
                     ];
-                    for (sx, sy, len, col) in sparkles {
-                        let sbr = self.brush(rgb_a(col, 0.82));
+                    for (sx, sy, base_len, col, ph) in sparkles {
+                        let pulse = 0.78 + 0.40 * (0.5 + 0.5 * (anim_t * 2.2 + ph).sin());
+                        let len = base_len * pulse;
+                        let sbr = self.brush(rgb_a(col, 0.62 + 0.32 * pulse * 0.8));
                         let tw = len * 0.24;
                         self.fill_triangle(&self.d2d_ctx, pt(sx, sy - len), pt(sx + tw, sy), pt(sx, sy + len), sbr);
                         self.fill_triangle(&self.d2d_ctx, pt(sx, sy - len), pt(sx, sy + len), pt(sx - tw, sy), sbr);
                         self.fill_triangle(&self.d2d_ctx, pt(sx - len, sy), pt(sx, sy - tw), pt(sx + len, sy), sbr);
                         self.fill_triangle(&self.d2d_ctx, pt(sx - len, sy), pt(sx + len, sy), pt(sx, sy + tw), sbr);
-                        let core = D2D1_ELLIPSE { point: pt(sx, sy), radiusX: 1.2, radiusY: 1.2 };
+                        let core = D2D1_ELLIPSE { point: pt(sx, sy), radiusX: 1.2 * pulse, radiusY: 1.2 * pulse };
                         self.d2d_ctx.FillEllipse(&core, self.brush(rgba(1.0, 0.98, 0.92, 0.95)));
                     }
                     // Astral Express golden ticket rails with diamond end nodes
@@ -2622,6 +2673,10 @@ impl GlassRenderer {
                 }
             }
 
+            // 2b. Theme-specific ambient particles & living Liquid Glass optics
+            self.draw_theme_ambient_fx(glass, ui, &pal, c1, c2, anim_t);
+            self.draw_living_optics(glass, &outer_rr, ui, &pal, c1, c2, anim_t);
+
             // 3. Shared-Element Morphing Album Art (shape & frame adapted per theme)
             let t_art = smoothstep(0.0, 0.92, ui.expand_t);
             let p_art = self.pill_layouts[pill_idx].pill_art;
@@ -2630,7 +2685,13 @@ impl GlassRenderer {
             let base_h = lerp(p_art.h, c_art.h, t_art);
             let base_x = lerp(p_art.x + pill_ox, c_art.x + card_ox, t_art);
             let base_y = lerp(p_art.y, c_art.y, t_art);
+            let beat_scale = if ui.cfg.audio_reactive && ui.media.playing {
+                0.025 * ui.beat_pulse
+            } else {
+                0.0
+            };
             let art_scale = 1.0
+                + beat_scale
                 + 0.06 * ui.pre_hover_t * (1.0 - ui.expand_t)
                 + 0.05 * ui.hover_amount(HitTarget::CardArt) * ui.expand_t;
             let draw_w = base_w * art_scale;
@@ -2689,11 +2750,12 @@ impl GlassRenderer {
                 self.d2d_ctx.PopLayer();
             }
 
-            // 3b. Card Staggered Liquid Entrance
+            // 3b. Card Staggered Liquid Entrance with elastic spring overshoot
+            let bounce = (ui.expand_h_spring.val - 1.0).clamp(-0.04, 0.06) * 28.0;
             if ui.expand_t > 0.06 {
                 let t1 = smoothstep(0.10, 0.72, ui.expand_t);
                 if t1 > 0.01 {
-                    let dy1 = (1.0 - t1) * 7.0;
+                    let dy1 = (1.0 - t1) * 7.0 - bounce * 0.45;
                     self.push_opacity(ui.surface_w, ui.surface_h, t1);
                     self.d2d_ctx.SetTransform(&Matrix3x2::translation(card_ox, dy1));
                     self.draw_card_row1(&self.card_layout, ui);
@@ -2703,7 +2765,7 @@ impl GlassRenderer {
 
                 let t2 = smoothstep(0.22, 0.86, ui.expand_t);
                 if t2 > 0.01 {
-                    let dy2 = (1.0 - t2) * 9.0;
+                    let dy2 = (1.0 - t2) * 9.0 - bounce * 0.75;
                     self.push_opacity(ui.surface_w, ui.surface_h, t2);
                     self.d2d_ctx.SetTransform(&Matrix3x2::translation(card_ox, dy2));
                     self.draw_card_row2(&self.card_layout, ui);
@@ -2713,7 +2775,7 @@ impl GlassRenderer {
 
                 let t3 = smoothstep(0.34, 1.0, ui.expand_t);
                 if t3 > 0.01 {
-                    let dy3 = (1.0 - t3) * 11.0;
+                    let dy3 = (1.0 - t3) * 11.0 - bounce;
                     self.push_opacity(ui.surface_w, ui.surface_h, t3);
                     self.d2d_ctx.SetTransform(&Matrix3x2::translation(card_ox, dy3));
                     self.draw_card_row3(&self.card_layout, ui);
@@ -2735,7 +2797,11 @@ impl GlassRenderer {
                 }
             }
 
-            // 4. Floating HUD Toast (top-right pill with gentle vertical slide)
+            // 3d. Interactive Glass Tap Ripples & Live Scrub Preview Bubbles
+            self.draw_ripples(ui);
+            self.draw_scrub_preview(glass, card_ox, ui, &pal);
+
+            // 4. Floating HUD Toast (top-right pill with elastic spring slide)
             if let Some((text, start)) = &ui.toast {
                 let age = start.elapsed().as_secs_f32();
                 let alpha = if age < 0.12 {
@@ -2753,7 +2819,8 @@ impl GlassRenderer {
             // 5. Authentic iPhone iOS 26 Dual-Corner Specular Glass Rim (PERIMETER ONLY)
             let inner_rect = RectF::new(gx + 1.3, 1.3, gw - 2.6, gh - 2.6);
             let inner_rr = rounded_rect(inner_rect, (corner_r - 0.8).max(2.0));
-            let bevel_boost = 0.06 * ui.pre_hover_t;
+            let rim_boost = (ui.beat_pulse * 0.12 + ui.theme_pulse_t * 0.25).min(0.35);
+            let bevel_boost = 0.06 * ui.pre_hover_t + rim_boost * 0.45;
             let bevel_col = rgba(
                 pal.rim_bevel[0],
                 pal.rim_bevel[1],
@@ -2767,46 +2834,56 @@ impl GlassRenderer {
                 [
                     D2D1_GRADIENT_STOP {
                         position: 0.0,
-                        color: rgba(1.0, 1.0, 1.0, lerp(0.92, 0.99, ui.glint_alpha)),
+                        color: rgba(1.0, 1.0, 1.0, (lerp(0.92, 0.99, ui.glint_alpha) + rim_boost * 0.2).min(1.0)),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 0.18,
-                        color: rgb_a(c1, 0.72),
+                        color: rgb_a(c1, (0.72 + rim_boost).min(1.0)),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 0.44,
-                        color: rgba(1.0, 1.0, 1.0, 0.10),
+                        color: rgba(1.0, 1.0, 1.0, 0.10 + rim_boost * 0.35),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 0.74,
-                        color: rgb_a(c2, 0.54),
+                        color: rgb_a(c2, (0.54 + rim_boost).min(1.0)),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 1.0,
-                        color: rgba(1.0, 1.0, 1.0, 0.84),
+                        color: rgba(1.0, 1.0, 1.0, (0.84 + rim_boost * 0.2).min(1.0)),
                     },
                 ]
             } else {
                 [
                     D2D1_GRADIENT_STOP {
                         position: 0.0,
-                        color: rgba(1.0, 1.0, 1.0, lerp(0.92, 0.99, ui.glint_alpha)),
+                        color: rgba(1.0, 1.0, 1.0, (lerp(0.92, 0.99, ui.glint_alpha) + rim_boost * 0.2).min(1.0)),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 0.18,
-                        color: rgba_arr(pal.rim_mid_hi),
+                        color: rgba(
+                            pal.rim_mid_hi[0],
+                            pal.rim_mid_hi[1],
+                            pal.rim_mid_hi[2],
+                            (pal.rim_mid_hi[3] + rim_boost * 0.6).min(1.0),
+                        ),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 0.44,
-                        color: rgba(1.0, 1.0, 1.0, 0.08),
+                        color: rgba(1.0, 1.0, 1.0, 0.08 + rim_boost * 0.35),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 0.74,
-                        color: rgba_arr(pal.rim_mid_lo),
+                        color: rgba(
+                            pal.rim_mid_lo[0],
+                            pal.rim_mid_lo[1],
+                            pal.rim_mid_lo[2],
+                            (pal.rim_mid_lo[3] + rim_boost * 0.6).min(1.0),
+                        ),
                     },
                     D2D1_GRADIENT_STOP {
                         position: 1.0,
-                        color: rgba(1.0, 1.0, 1.0, 0.82),
+                        color: rgba(1.0, 1.0, 1.0, (0.82 + rim_boost * 0.2).min(1.0)),
                     },
                 ]
             };
@@ -2818,7 +2895,7 @@ impl GlassRenderer {
                 let rim_w = if design.bg == BgStyle::Stealth {
                     1.0
                 } else {
-                    1.35
+                    1.35 + ui.theme_pulse_t * 0.35
                 };
                 self.d2d_ctx
                     .DrawRoundedRectangle(&outer_rr, &rim_br, rim_w, None);
@@ -3360,6 +3437,17 @@ impl GlassRenderer {
             "Abre tu música y dale play"
         };
 
+        let fmts = self.fmts(ui.cfg.theme);
+        let tc_ease = smoothstep(0.0, 1.0, ui.track_change_t);
+        let slide_dx = (1.0 - tc_ease) * 14.0 * ui.track_slide_dir;
+        let tc_alpha = if ui.track_change_t < 0.999 {
+            tc_ease
+        } else {
+            1.0
+        };
+        let tm_anim = rgba(text_main.r, text_main.g, text_main.b, text_main.a * tc_alpha);
+        let ts_anim = rgba(text_sub.r, text_sub.g, text_sub.b, text_sub.a * tc_alpha);
+
         if ui.marquee_needed {
             let text_w = self.cached_title_w;
             let overflow = (text_w - layout.card_title.w + 14.0).max(0.0);
@@ -3379,70 +3467,109 @@ impl GlassRenderer {
                     .PushAxisAlignedClip(&d2d_rect(layout.card_title), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             }
             let shifted = RectF::new(
-                layout.card_title.x + offset,
+                layout.card_title.x + offset + slide_dx,
                 layout.card_title.y,
                 text_w + 20.0,
                 layout.card_title.h,
             );
-            let fmts = self.fmts(ui.cfg.theme);
-            self.draw_text(title, shifted, &fmts.card_title, text_main, !light);
+            self.draw_text(title, shifted, &fmts.card_title, tm_anim, !light && tc_alpha > 0.35);
             unsafe {
                 self.d2d_ctx.PopAxisAlignedClip();
             }
         } else {
-            let fmts = self.fmts(ui.cfg.theme);
+            let shifted = RectF::new(
+                layout.card_title.x + slide_dx,
+                layout.card_title.y,
+                layout.card_title.w,
+                layout.card_title.h,
+            );
             self.draw_text(
                 title,
-                layout.card_title,
+                shifted,
                 &fmts.card_title,
-                text_main,
-                !light,
+                tm_anim,
+                !light && tc_alpha > 0.35,
             );
         }
-        let fmts = self.fmts(ui.cfg.theme);
+        let artist_rect = RectF::new(
+            layout.card_artist.x + slide_dx * 0.65,
+            layout.card_artist.y,
+            layout.card_artist.w,
+            layout.card_artist.h,
+        );
         self.draw_text(
             artist,
-            layout.card_artist,
+            artist_rect,
             &fmts.card_artist,
-            text_sub,
-            ui.cfg.theme == ThemeId::Minecraft,
+            ts_anim,
+            ui.cfg.theme == ThemeId::Minecraft && tc_alpha > 0.35,
         );
 
         // Top-right Action Buttons (Copy, Pin & Settings)
         if ui.media.connected {
+            let copy_ok = ui.copy_confirm_t > 0.02;
+            let accent = ui.effective_accent();
             self.draw_circle_btn(
                 layout.copy_btn,
-                false,
+                copy_ok,
                 ui.hover_amount(HitTarget::CopyBtn),
+                ui.button_scale(HitTarget::CopyBtn),
                 ui,
                 |ctx, cx, cy, br| unsafe {
-                    // Minimal two-sheet copy icon
-                    let back = rounded_rect(RectF::new(cx - 4.2, cy - 4.5, 6.2, 7.2), 1.2);
-                    ctx.DrawRoundedRectangle(&back, br, 1.2, None);
-                    let front = rounded_rect(RectF::new(cx - 1.6, cy - 2.0, 6.2, 7.2), 1.2);
-                    ctx.DrawRoundedRectangle(&front, br, 1.35, None);
+                    if copy_ok {
+                        let ck_alpha = (ui.copy_confirm_t * 3.0).min(1.0);
+                        let ck_br = self.brush(rgb_a(accent, ck_alpha.max(0.85)));
+                        ctx.DrawLine(
+                            pt(cx - 4.2, cy + 0.4),
+                            pt(cx - 1.2, cy + 3.4),
+                            ck_br,
+                            1.85,
+                            Some(&self.round_stroke),
+                        );
+                        ctx.DrawLine(
+                            pt(cx - 1.2, cy + 3.4),
+                            pt(cx + 4.6, cy - 3.4),
+                            ck_br,
+                            1.85,
+                            Some(&self.round_stroke),
+                        );
+                    } else {
+                        // Minimal two-sheet copy icon
+                        let back = rounded_rect(RectF::new(cx - 4.2, cy - 4.5, 6.2, 7.2), 1.2);
+                        ctx.DrawRoundedRectangle(&back, br, 1.2, None);
+                        let front = rounded_rect(RectF::new(cx - 1.6, cy - 2.0, 6.2, 7.2), 1.2);
+                        ctx.DrawRoundedRectangle(&front, br, 1.35, None);
+                    }
                 },
             );
         }
+        let pin_rot = -0.45 * ui.pin_t;
+        let (ps, pc) = pin_rot.sin_cos();
+        let rot_pt = |cx: f32, cy: f32, dx: f32, dy: f32| -> D2D_POINT_2F {
+            pt(cx + dx * pc - dy * ps, cy + dx * ps + dy * pc)
+        };
         self.draw_circle_btn(
             layout.pin_btn,
             ui.cfg.pinned_expanded,
             ui.hover_amount(HitTarget::PinBtn),
+            ui.button_scale(HitTarget::PinBtn),
             ui,
             |ctx, cx, cy, br| unsafe {
-                // Minimal pushpin icon
-                ctx.DrawLine(pt(cx - 3.5, cy + 3.5), pt(cx + 0.5, cy - 0.5), br, 1.5, Some(&self.round_stroke));
-                ctx.DrawLine(pt(cx - 2.0, cy - 3.0), pt(cx + 3.0, cy + 2.0), br, 1.5, Some(&self.round_stroke));
-                ctx.DrawLine(pt(cx + 0.5, cy - 0.5), pt(cx + 3.2, cy - 3.2), br, 2.1, Some(&self.round_stroke));
+                // Analytically rotated pushpin icon (preserves active row transform)
+                ctx.DrawLine(rot_pt(cx, cy, -3.5, 3.5), rot_pt(cx, cy, 0.5, -0.5), br, 1.5, Some(&self.round_stroke));
+                ctx.DrawLine(rot_pt(cx, cy, -2.0, -3.0), rot_pt(cx, cy, 3.0, 2.0), br, 1.5, Some(&self.round_stroke));
+                ctx.DrawLine(rot_pt(cx, cy, 0.5, -0.5), rot_pt(cx, cy, 3.2, -3.2), br, 2.1, Some(&self.round_stroke));
             },
         );
+        let gear_rot = ui.settings_t * (PI * 0.5);
         self.draw_circle_btn(
             layout.settings_btn,
             ui.mode == UiMode::Settings,
             ui.hover_amount(HitTarget::SettingsBtn),
+            ui.button_scale(HitTarget::SettingsBtn),
             ui,
             |ctx, cx, cy, br| unsafe {
-                // Minimal gear icon
+                // Analytically rotated gear icon (preserves active row transform)
                 let ell = D2D1_ELLIPSE {
                     point: pt(cx, cy),
                     radiusX: 3.1,
@@ -3450,7 +3577,7 @@ impl GlassRenderer {
                 };
                 ctx.DrawEllipse(&ell, br, 1.45, None);
                 for i in 0..6 {
-                    let a = i as f32 * (PI / 3.0);
+                    let a = gear_rot + i as f32 * (PI / 3.0);
                     let r1 = 4.2;
                     let r2 = 5.9;
                     ctx.DrawLine(
@@ -4500,12 +4627,15 @@ impl GlassRenderer {
 
         // Playback Controls OR "Abrir música" button
         if ui.media.connected {
+            let prev_dx = -3.2 * (ui.prev_kick_t * PI).sin();
             self.draw_circle_btn(
                 layout.prev_btn,
                 false,
                 ui.hover_amount(HitTarget::PrevBtn),
+                ui.button_scale(HitTarget::PrevBtn),
                 ui,
                 |ctx, cx, cy, br| unsafe {
+                    let cx = cx + prev_dx;
                     // Prev bar + left triangle
                     ctx.FillRectangle(
                         &d2d_rect(RectF::new(cx - 5.2, cy - 4.8, 1.9, 9.6)),
@@ -4520,13 +4650,23 @@ impl GlassRenderer {
                     );
                 },
             );
+            let morph = ui.play_morph_t.clamp(0.0, 1.0);
             self.draw_circle_btn(
                 layout.play_pause_btn,
                 true,
                 ui.hover_amount(HitTarget::PlayPauseBtn),
+                ui.button_scale(HitTarget::PlayPauseBtn),
                 ui,
                 |ctx, cx, cy, br| unsafe {
-                    if ui.media.playing {
+                    if morph <= 0.01 {
+                        self.fill_triangle(
+                            ctx,
+                            pt(cx - 4.0, cy - 6.2),
+                            pt(cx + 6.4, cy),
+                            pt(cx - 4.0, cy + 6.2),
+                            br,
+                        );
+                    } else if morph >= 0.99 {
                         ctx.FillRoundedRectangle(
                             &rounded_rect(RectF::new(cx - 5.0, cy - 6.0, 3.5, 12.0), 1.2),
                             br,
@@ -4536,22 +4676,32 @@ impl GlassRenderer {
                             br,
                         );
                     } else {
-                        self.fill_triangle(
-                            ctx,
-                            pt(cx - 4.0, cy - 6.2),
-                            pt(cx + 6.4, cy),
-                            pt(cx - 4.0, cy + 6.2),
-                            br,
-                        );
+                        // Geometric 2-quad morph: Play triangle split horizontally <-> two Pause bars
+                        let m = smoothstep(0.0, 1.0, morph);
+                        // Left quad: top half of triangle -> left pause bar
+                        let l_p1 = pt(lerp(cx - 4.0, cx - 5.0, m), lerp(cy - 6.2, cy - 6.0, m));
+                        let l_p2 = pt(lerp(cx + 1.2, cx - 1.5, m), lerp(cy - 3.1, cy - 6.0, m));
+                        let l_p3 = pt(lerp(cx + 1.2, cx - 1.5, m), lerp(cy + 3.1, cy + 6.0, m));
+                        let l_p4 = pt(lerp(cx - 4.0, cx - 5.0, m), lerp(cy + 6.2, cy + 6.0, m));
+                        self.fill_quad(ctx, l_p1, l_p2, l_p3, l_p4, br);
+                        // Right quad: triangle tip -> right pause bar
+                        let r_p1 = pt(lerp(cx + 1.2, cx + 1.5, m), lerp(cy - 3.1, cy - 6.0, m));
+                        let r_p2 = pt(lerp(cx + 6.4, cx + 5.0, m), lerp(cy, cy - 6.0, m));
+                        let r_p3 = pt(lerp(cx + 6.4, cx + 5.0, m), lerp(cy, cy + 6.0, m));
+                        let r_p4 = pt(lerp(cx + 1.2, cx + 1.5, m), lerp(cy + 3.1, cy + 6.0, m));
+                        self.fill_quad(ctx, r_p1, r_p2, r_p3, r_p4, br);
                     }
                 },
             );
+            let next_dx = 3.2 * (ui.next_kick_t * PI).sin();
             self.draw_circle_btn(
                 layout.next_btn,
                 false,
                 ui.hover_amount(HitTarget::NextBtn),
+                ui.button_scale(HitTarget::NextBtn),
                 ui,
                 |ctx, cx, cy, br| unsafe {
+                    let cx = cx + next_dx;
                     self.fill_triangle(
                         ctx,
                         pt(cx - 4.8, cy - 4.8),
@@ -4567,8 +4717,12 @@ impl GlassRenderer {
             );
         } else {
             let hov = ui.hover_amount(HitTarget::OpenSpotifyBtn);
+            let sc = ui.button_scale(HitTarget::OpenSpotifyBtn);
             let r = layout.open_spotify_btn;
-            let lifted = RectF::new(r.x, r.y - 1.2 * hov, r.w, r.h);
+            let (rcx, rcy) = r.center();
+            let sw = r.w * (1.0 + (sc - 1.0) * 0.65);
+            let sh = r.h * (1.0 + (sc - 1.0) * 0.65);
+            let lifted = RectF::new(rcx - sw * 0.5, rcy - sh * 0.5 - 1.2 * hov, sw, sh);
             let rr = rounded_rect(lifted, 15.0);
             unsafe {
                 let bg = rgba(0.12, 0.84, 0.38, lerp(0.36, 0.56, hov));
@@ -4646,32 +4800,38 @@ impl GlassRenderer {
                         Some(&self.round_stroke),
                     );
                 } else {
+                    let w1_a = (ui.audio.volume / 0.35).clamp(0.25, 1.0);
+                    let w1_br = self.brush(rgba(pal.text_main[0], pal.text_main[1], pal.text_main[2], 0.92 * cap_alpha * w1_a));
+                    let w1_h = lerp(1.6, 2.5, w1_a);
                     self.d2d_ctx.DrawLine(
-                        pt(mcx + 2.6, mcy - 2.4),
-                        pt(mcx + 3.4, mcy),
-                        ib,
+                        pt(mcx + 2.6, mcy - w1_h),
+                        pt(mcx + 3.5, mcy),
+                        w1_br,
                         1.2,
                         Some(&self.round_stroke),
                     );
                     self.d2d_ctx.DrawLine(
-                        pt(mcx + 3.4, mcy),
-                        pt(mcx + 2.6, mcy + 2.4),
-                        ib,
+                        pt(mcx + 3.5, mcy),
+                        pt(mcx + 2.6, mcy + w1_h),
+                        w1_br,
                         1.2,
                         Some(&self.round_stroke),
                     );
-                    if ui.audio.volume > 0.45 {
+                    let w2_a = ((ui.audio.volume - 0.35) / 0.45).clamp(0.0, 1.0);
+                    if w2_a > 0.04 {
+                        let w2_br = self.brush(rgba(pal.text_main[0], pal.text_main[1], pal.text_main[2], 0.92 * cap_alpha * w2_a));
+                        let w2_h = lerp(2.8, 4.3, w2_a);
                         self.d2d_ctx.DrawLine(
-                            pt(mcx + 5.0, mcy - 4.2),
+                            pt(mcx + 5.0, mcy - w2_h),
                             pt(mcx + 6.2, mcy),
-                            ib,
+                            w2_br,
                             1.2,
                             Some(&self.round_stroke),
                         );
                         self.d2d_ctx.DrawLine(
                             pt(mcx + 6.2, mcy),
-                            pt(mcx + 5.0, mcy + 4.2),
-                            ib,
+                            pt(mcx + 5.0, mcy + w2_h),
+                            w2_br,
                             1.2,
                             Some(&self.round_stroke),
                         );
@@ -4728,7 +4888,7 @@ impl GlassRenderer {
         let design = ui.cfg.theme.design();
         let accent = ui.effective_accent();
 
-        // Segmented tab bar (Ajustes | Temas)
+        // Segmented tab bar (Ajustes | Temas) with sliding spring indicator
         let tab_r = design.chip_radius.min(13.0);
         let inner_r = (tab_r - 2.0).max(1.5);
         unsafe {
@@ -4747,6 +4907,27 @@ impl GlassRenderer {
                 0.9,
                 None,
             );
+            // Single sliding luminous pill driven by tab_slide_spring
+            let slide_t = ui.tab_slide_spring.val.clamp(-0.08, 1.08);
+            let ind_x = lerp(layout.tab_general.x, layout.tab_themes.x, slide_t);
+            let ind_rect = RectF::new(
+                ind_x,
+                layout.tab_general.y,
+                layout.tab_general.w,
+                layout.tab_general.h,
+            );
+            let ind_rr = rounded_rect(ind_rect, inner_r);
+            let ind_hov = ui.hover_amount(HitTarget::SettingsTab(ui.settings_tab));
+            self.d2d_ctx.FillRoundedRectangle(
+                &ind_rr,
+                self.brush(rgb_a(accent, lerp(0.36, 0.50, ind_hov))),
+            );
+            self.d2d_ctx.DrawRoundedRectangle(
+                &ind_rr,
+                self.brush(rgb_a(accent, 0.90)),
+                1.15,
+                None,
+            );
         }
         for (tab, label, rect) in [
             (SettingsTab::General, "Ajustes", layout.tab_general),
@@ -4755,19 +4936,8 @@ impl GlassRenderer {
             let active = ui.settings_tab == tab;
             let hov = ui.hover_amount(HitTarget::SettingsTab(tab));
             let rr = rounded_rect(rect, inner_r);
-            unsafe {
-                if active {
-                    self.d2d_ctx.FillRoundedRectangle(
-                        &rr,
-                        self.brush(rgb_a(accent, lerp(0.36, 0.50, hov))),
-                    );
-                    self.d2d_ctx.DrawRoundedRectangle(
-                        &rr,
-                        self.brush(rgb_a(accent, 0.90)),
-                        1.15,
-                        None,
-                    );
-                } else if hov > 0.01 {
+            if !active && hov > 0.01 {
+                unsafe {
                     let hbg = rgba(
                         pal.surface_bg_hover[0],
                         pal.surface_bg_hover[1],
@@ -4808,12 +4978,16 @@ impl GlassRenderer {
                     false,
                 );
 
-                // 11 Settings Chips
+                // 12 Settings Chips with tactile press bounce
                 for chip in &layout.chips {
                     let active = ui.chip_is_active(chip.id);
                     let hov = ui.hover_amount(HitTarget::Chip(chip.id));
+                    let sc = ui.button_scale(HitTarget::Chip(chip.id));
+                    let (ccx, ccy) = chip.rect.center();
+                    let cw = chip.rect.w * (1.0 + (sc - 1.0) * 0.45);
+                    let ch = chip.rect.h * (1.0 + (sc - 1.0) * 0.45);
                     let lifted =
-                        RectF::new(chip.rect.x, chip.rect.y - 1.2 * hov, chip.rect.w, chip.rect.h);
+                        RectF::new(ccx - cw * 0.5, ccy - ch * 0.5 - 1.2 * hov, cw, ch);
                     let rr = rounded_rect(lifted, design.chip_radius);
                     let bg = if active {
                         rgb_a(accent, lerp(0.34, 0.50, hov))
@@ -4855,16 +5029,20 @@ impl GlassRenderer {
                 }
             }
             SettingsTab::Themes => {
-                // 19 Theme Chips with swatch dots
+                // 21 Theme Chips with swatch dots & tactile press bounce
                 for tchip in &layout.theme_chips {
                     let active = ui.cfg.theme == tchip.id;
                     let tp = tchip.id.palette();
                     let hov = ui.hover_amount(HitTarget::Theme(tchip.id));
+                    let sc = ui.button_scale(HitTarget::Theme(tchip.id));
+                    let (tcx, tcy) = tchip.rect.center();
+                    let tw = tchip.rect.w * (1.0 + (sc - 1.0) * 0.45);
+                    let th = tchip.rect.h * (1.0 + (sc - 1.0) * 0.45);
                     let lifted = RectF::new(
-                        tchip.rect.x,
-                        tchip.rect.y - 1.2 * hov,
-                        tchip.rect.w,
-                        tchip.rect.h,
+                        tcx - tw * 0.5,
+                        tcy - th * 0.5 - 1.2 * hov,
+                        tw,
+                        th,
                     );
                     let rr = rounded_rect(lifted, design.chip_radius.min(11.0));
                     let bg = if active {
@@ -4942,13 +5120,17 @@ impl GlassRenderer {
 
     fn draw_toast(&self, glass: RectF, text: &str, alpha: f32, ui: &UiState, pal: &ThemePalette) {
         let ease = smoothstep(0.0, 1.0, alpha);
-        let dy = (1.0 - ease) * 5.0;
+        let pop = ui.toast_spring.val.clamp(0.0, 1.15);
+        let dy = (1.0 - pop) * 7.0 + (1.0 - ease) * 3.0;
         let is_vol = text.starts_with("Vol ") || text == "Silencio";
-        let th = if is_vol { 25.0 } else { 22.0 };
+        let base_th = if is_vol { 25.0 } else { 22.0 };
         let fmts = self.fmts(ui.cfg.theme);
-        let tw = (self.measure_text_width(text, &fmts.toast) + 30.0)
+        let base_tw = (self.measure_text_width(text, &fmts.toast) + 30.0)
             .clamp(66.0, 176.0)
             .min((glass.w - 16.0).max(56.0));
+        let sc = lerp(0.88, 1.0, pop).clamp(0.85, 1.08);
+        let tw = base_tw * sc;
+        let th = base_th * sc;
         let x = glass.x + (glass.w - tw) * 0.5;
         let y = if ui.expand_t > 0.35 {
             94.0 + dy
@@ -5082,6 +5264,17 @@ impl GlassRenderer {
             }
             let thumb_r = lerp(5.2, 6.6, hover_amt);
             let tx = rail.x + rail.w * r_clamped;
+            if hover_amt > 0.05 {
+                let aura_r = thumb_r + 6.0 * hover_amt;
+                let aura_stops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: rgba(pal.thumb[0], pal.thumb[1], pal.thumb[2], 0.34 * hover_amt) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: rgba(pal.thumb[0], pal.thumb[1], pal.thumb[2], 0.0) },
+                ];
+                if let Ok(aura) = self.create_radial_brush(pt(tx, cy), aura_r, aura_r, &aura_stops) {
+                    let aura_ell = D2D1_ELLIPSE { point: pt(tx, cy), radiusX: aura_r, radiusY: aura_r };
+                    self.d2d_ctx.FillEllipse(&aura_ell, &aura);
+                }
+            }
             let ell = D2D1_ELLIPSE {
                 point: pt(tx, cy),
                 radiusX: thumb_r,
@@ -5092,14 +5285,20 @@ impl GlassRenderer {
         }
     }
 
-    fn draw_circle_btn<F>(&self, rect: RectF, active: bool, hover_amt: f32, ui: &UiState, icon_fn: F)
-    where
+    fn draw_circle_btn<F>(
+        &self,
+        rect: RectF,
+        active: bool,
+        hover_amt: f32,
+        scale: f32,
+        ui: &UiState,
+        icon_fn: F,
+    ) where
         F: FnOnce(&ID2D1DeviceContext, f32, f32, &ID2D1SolidColorBrush),
     {
         let pal = ui.cfg.theme.palette();
         let design = ui.cfg.theme.design();
         let (cx, cy) = rect.center();
-        let scale = 1.0 + 0.07 * hover_amt;
         let is_play = rect.w > 34.0;
         let accent = ui.effective_accent();
 
@@ -5747,7 +5946,23 @@ impl GlassRenderer {
         art_style: ArtStyle,
     ) {
         let (cx, cy) = rect.center();
+        let design = ui.cfg.theme.design();
         unsafe {
+            // Soft beat-reactive ambient halo behind artwork (skipped on OLED Stealth)
+            if design.bg != BgStyle::Stealth && (ui.media.playing || ui.beat_pulse > 0.02) {
+                let (c1, _) = ui.effective_palette();
+                let halo_r = rect.w * 0.78;
+                let halo_a = (0.16 + 0.24 * ui.beat_pulse).clamp(0.0, 0.45);
+                let halo_stops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, halo_a) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c1, 0.0) },
+                ];
+                if let Ok(hbr) = self.create_radial_brush(pt(cx, cy), halo_r, halo_r, &halo_stops) {
+                    let hell = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: halo_r, radiusY: halo_r };
+                    self.d2d_ctx.FillEllipse(&hell, &hbr);
+                }
+            }
+
             let geom: Option<windows::Win32::Graphics::Direct2D::ID2D1Geometry> = if is_circle {
                 let ell = D2D1_ELLIPSE {
                     point: pt(cx, cy),
@@ -5765,7 +5980,10 @@ impl GlassRenderer {
                     .and_then(|g| g.cast().ok())
             };
 
-            if let Some(bmp) = &self.art_bitmap {
+            let tc_ease = smoothstep(0.0, 1.0, ui.track_change_t);
+            let fading = ui.track_change_t < 0.999;
+
+            if self.art_bitmap.is_some() || (fading && self.prev_art_bitmap.is_some()) {
                 if let Some(g) = geom {
                     let mut layer = D2D1_LAYER_PARAMETERS1 {
                         contentBounds: d2d_rect(rect),
@@ -5793,14 +6011,43 @@ impl GlassRenderer {
                         };
                         self.d2d_ctx.SetTransform(&m);
                     }
-                    self.d2d_ctx.DrawBitmap(
-                        bmp,
-                        Some(&d2d_rect(rect)),
-                        1.0,
-                        D2D1_INTERPOLATION_MODE_LINEAR,
-                        None,
-                        None,
-                    );
+                    if fading {
+                        if let Some(old_bmp) = &self.prev_art_bitmap {
+                            let s_old = lerp(1.0, 0.88, tc_ease);
+                            let ow = rect.w * s_old;
+                            let oh = rect.h * s_old;
+                            let orect = RectF::new(cx - ow * 0.5, cy - oh * 0.5, ow, oh);
+                            self.d2d_ctx.DrawBitmap(
+                                old_bmp,
+                                Some(&d2d_rect(orect)),
+                                (1.0 - tc_ease).clamp(0.0, 1.0),
+                                D2D1_INTERPOLATION_MODE_LINEAR,
+                                None,
+                                None,
+                            );
+                        }
+                    }
+                    if let Some(bmp) = &self.art_bitmap {
+                        let (draw_rect, bmp_alpha) = if fading {
+                            let s_new = lerp(1.10, 1.0, tc_ease);
+                            let nw = rect.w * s_new;
+                            let nh = rect.h * s_new;
+                            (
+                                RectF::new(cx - nw * 0.5, cy - nh * 0.5, nw, nh),
+                                tc_ease.clamp(0.0, 1.0),
+                            )
+                        } else {
+                            (rect, 1.0)
+                        };
+                        self.d2d_ctx.DrawBitmap(
+                            bmp,
+                            Some(&d2d_rect(draw_rect)),
+                            bmp_alpha,
+                            D2D1_INTERPOLATION_MODE_LINEAR,
+                            None,
+                            None,
+                        );
+                    }
                     if angle_deg.abs() > 0.1 {
                         self.d2d_ctx.SetTransform(&prev_xf);
                     }
@@ -5960,6 +6207,23 @@ impl GlassRenderer {
             } else {
                 self.d2d_ctx
                     .DrawRoundedRectangle(&rounded_rect(rect, radius), bbr, border_w, None);
+            }
+            if ui.track_change_t < 0.999 {
+                let flash = (ui.track_change_t * PI).sin();
+                let (fc, _) = ui.effective_palette();
+                let fbr = self.brush(rgb_a(fc, 0.85 * flash));
+                if is_circle {
+                    let fell = D2D1_ELLIPSE {
+                        point: pt(cx, cy),
+                        radiusX: rect.w * 0.5 + 1.5 * (1.0 - ui.track_change_t),
+                        radiusY: rect.h * 0.5 + 1.5 * (1.0 - ui.track_change_t),
+                    };
+                    self.d2d_ctx.DrawEllipse(&fell, fbr, 1.8 * flash + 0.5, None);
+                } else {
+                    let pad = 1.5 * (1.0 - ui.track_change_t);
+                    let frect = RectF::new(rect.x - pad, rect.y - pad, rect.w + pad * 2.0, rect.h + pad * 2.0);
+                    self.d2d_ctx.DrawRoundedRectangle(&rounded_rect(frect, radius + pad * 0.5), fbr, 1.8 * flash + 0.5, None);
+                }
             }
             // Signature WhatsApp green online/voice badge dot at bottom-right of avatar
             if (art_style == ArtStyle::WaAvatar || art_style == ArtStyle::DiscordAvatar) && rect.w >= 26.0 {
@@ -6205,6 +6469,637 @@ impl GlassRenderer {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn draw_theme_ambient_fx(
+        &self,
+        glass: RectF,
+        ui: &UiState,
+        _pal: &ThemePalette,
+        c1: Rgb,
+        c2: Rgb,
+        t: f32,
+    ) {
+        let gx = glass.x;
+        let gw = glass.w.max(1.0);
+        let gh = glass.h.max(1.0);
+        let design = ui.cfg.theme.design();
+        let dense = ui.cfg.high_fps;
+        let playing = ui.media.playing;
+        let beat = ui.beat_pulse;
+        unsafe {
+            match design.bg {
+                BgStyle::Aurora => {
+                    let count = if dense { 6 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * (0.07 + 0.015 * (i % 3) as f32) + fi * 0.19).fract();
+                        let px = gx + gw * (0.12 + ((fi * 0.27 + 0.15) % 0.78)) + (t * 0.6 + fi * 2.1).sin() * 6.0;
+                        let py = gh * (1.08 - prog * 1.18);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let col = if i % 2 == 0 { c1 } else { c2 };
+                        let r = 2.0 + (i % 3) as f32 * 1.3 + beat * 0.8;
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: r, radiusY: r };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(col, fade * (0.18 + beat * 0.12))));
+                    }
+                }
+                BgStyle::Bento => {
+                    let count = if dense { 6 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let px = gx + gw * (0.10 + ((fi * 0.16 + 0.08) % 0.82)) + (t * 0.4 + fi).sin() * 4.0;
+                        let py = gh * (0.20 + ((fi * 0.29 + 0.12) % 0.68)) + (t * 0.9 + fi * 1.7).cos() * 5.0;
+                        let twinkle = 0.45 + 0.55 * (0.5 + 0.5 * (t * 2.1 + fi * 1.9).sin());
+                        let col = if i % 3 == 0 {
+                            rgba(0.953, 0.545, 0.659, 0.22 * twinkle)
+                        } else if i % 3 == 1 {
+                            rgba(0.980, 0.702, 0.529, 0.22 * twinkle)
+                        } else {
+                            rgba(0.651, 0.890, 0.631, 0.22 * twinkle)
+                        };
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.8 * twinkle + 0.8, radiusY: 1.8 * twinkle + 0.8 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(col));
+                    }
+                }
+                BgStyle::VinylDeck => {
+                    if playing {
+                        let ang = t * 0.35;
+                        let lx = gx + gw * 0.5 + ang.cos() * gw * 0.45;
+                        let sheen_stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgba(1.0, 1.0, 1.0, 0.0) },
+                            D2D1_GRADIENT_STOP { position: 0.5, color: rgb_a(c1, 0.06 + beat * 0.05) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgba(1.0, 1.0, 1.0, 0.0) },
+                        ];
+                        if let Ok(sb) = self.create_linear_brush(pt(lx - 45.0, 0.0), pt(lx + 45.0, gh), &sheen_stops) {
+                            self.d2d_ctx.FillRectangle(&d2d_rect(glass), &sb);
+                        }
+                    }
+                    let count = if dense { 5 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * 0.055 + fi * 0.23).fract();
+                        let px = gx + gw * (0.15 + ((fi * 0.31) % 0.72));
+                        let py = gh * (1.05 - prog * 1.12);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.1, radiusY: 1.1 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(c1, 0.20 * fade)));
+                    }
+                }
+                BgStyle::FrostSlab => {
+                    let count = if dense { 7 } else { 4 };
+                    let shimmer = 0.5 + 0.5 * (t * 1.8).sin();
+                    self.d2d_ctx.DrawLine(
+                        pt(gx + 16.0, 2.5),
+                        pt(gx + gw - 16.0, 2.5),
+                        self.brush(rgb_a(c1, 0.20 + 0.22 * shimmer)),
+                        1.4,
+                        None,
+                    );
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * (0.08 + 0.012 * (i % 3) as f32) + fi * 0.17).fract();
+                        let px = gx + ((fi * 0.19 + prog * 0.14) % 0.96 + 0.02) * gw;
+                        let py = -4.0 + prog * (gh + 10.0);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let d = 1.6 + (i % 2) as f32 * 0.8;
+                        let sbr = self.brush(rgba(0.90, 0.97, 1.0, 0.32 * fade));
+                        self.fill_quad(
+                            &self.d2d_ctx,
+                            pt(px, py - d),
+                            pt(px + d * 0.75, py),
+                            pt(px, py + d),
+                            pt(px - d * 0.75, py),
+                            sbr,
+                        );
+                    }
+                }
+                BgStyle::CyberHud => {
+                    if playing {
+                        let sy = (t * 0.38).fract() * (gh + 16.0) - 8.0;
+                        let scan_stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.0) },
+                            D2D1_GRADIENT_STOP { position: 0.5, color: rgb_a(c1, 0.14 + beat * 0.10) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.0) },
+                        ];
+                        if let Ok(sb) = self.create_linear_brush(pt(gx, sy - 10.0), pt(gx, sy + 10.0), &scan_stops) {
+                            self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(gx, sy - 10.0, gw, 20.0)), &sb);
+                        }
+                    }
+                    let ticks = if dense { 5 } else { 3 };
+                    for i in 0..ticks {
+                        let ty = 12.0 + i as f32 * ((gh - 24.0).max(12.0) / ticks as f32);
+                        let on = (t * 4.5 + i as f32 * 1.7).sin() > 0.15;
+                        let col = if on { rgb_a(if i % 2 == 0 { c1 } else { c2 }, 0.42) } else { rgba(1.0, 1.0, 1.0, 0.08) };
+                        self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(gx + gw - 5.0, ty, 3.0, 1.6)), self.brush(col));
+                    }
+                }
+                BgStyle::Horizon => {
+                    let bars = 4;
+                    for i in 0..bars {
+                        let fi = i as f32;
+                        let phase = 0.5 + 0.5 * (t * 2.4 + fi * 1.2).sin();
+                        let y = gh * (0.64 + fi * 0.08);
+                        let hw = gw * (0.28 - fi * 0.04) * (0.85 + 0.25 * phase);
+                        self.d2d_ctx.DrawLine(
+                            pt(gx + gw * 0.5 - hw, y),
+                            pt(gx + gw * 0.5 + hw, y),
+                            self.brush(rgb_a(c1, 0.10 + 0.10 * phase)),
+                            1.0,
+                            None,
+                        );
+                    }
+                    let embers = if dense { 5 } else { 3 };
+                    for i in 0..embers {
+                        let fi = i as f32;
+                        let prog = (t * 0.11 + fi * 0.21).fract();
+                        let px = gx + gw * (0.18 + ((fi * 0.22) % 0.66)) + (t * 1.2 + fi).sin() * 4.0;
+                        let py = gh * (0.95 - prog * 0.9);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.5, radiusY: 1.5 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(c2, 0.28 * fade)));
+                    }
+                }
+                BgStyle::Stealth => {
+                    // Ultra-minimal OLED stealth micro-glints at opposite corners only
+                    let br = 0.04 + 0.04 * (0.5 + 0.5 * (t * 1.4).sin()) + beat * 0.04;
+                    let tl = D2D1_ELLIPSE { point: pt(gx + 10.0, 10.0), radiusX: 1.2, radiusY: 1.2 };
+                    let br_d = D2D1_ELLIPSE { point: pt(gx + gw - 10.0, gh - 10.0), radiusX: 1.2, radiusY: 1.2 };
+                    self.d2d_ctx.FillEllipse(&tl, self.brush(rgb_a(c1, br)));
+                    self.d2d_ctx.FillEllipse(&br_d, self.brush(rgb_a(c2, br)));
+                }
+                BgStyle::HyperOs => {
+                    if gh >= 36.0 {
+                        let segs = if dense { 18 } else { 10 };
+                        let step = gw / segs as f32;
+                        let base_y = gh * 0.72;
+                        let amp = 4.5 + beat * 4.0;
+                        let rbr = self.brush(rgb_a(c1, 0.14 + beat * 0.08));
+                        let mut prev_x = gx;
+                        let mut prev_y = base_y + (t * 2.2).sin() * amp;
+                        for s in 1..=segs {
+                            let sx = gx + s as f32 * step;
+                            let sy = base_y + (s as f32 * 0.45 - t * 2.2).sin() * amp;
+                            self.d2d_ctx.DrawLine(pt(prev_x, prev_y), pt(sx, sy), rbr, 1.35, Some(&self.round_stroke));
+                            prev_x = sx;
+                            prev_y = sy;
+                        }
+                    }
+                }
+                BgStyle::VintageDeck => {
+                    let glow = 0.08 + 0.05 * (0.5 + 0.5 * (t * 2.0).sin()) + beat * 0.06;
+                    let tube_stops = [
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgba(1.0, 0.62, 0.18, glow) },
+                        D2D1_GRADIENT_STOP { position: 1.0, color: rgba(1.0, 0.62, 0.18, 0.0) },
+                    ];
+                    if let Ok(tb) = self.create_radial_brush(pt(gx + gw * 0.5, gh * 0.88), gw * 0.42, gh * 0.48, &tube_stops) {
+                        self.d2d_ctx.FillRectangle(&d2d_rect(glass), &tb);
+                    }
+                }
+                BgStyle::AeroGlass => {
+                    // Drifting glossy diagonal streak
+                    let sx = gx - gw * 0.25 + ((t * 0.09).fract()) * (gw * 1.5);
+                    self.d2d_ctx.DrawLine(
+                        pt(sx, -10.0),
+                        pt(sx + gw * 0.22, gh + 10.0),
+                        self.brush(rgba(1.0, 1.0, 1.0, 0.075)),
+                        18.0,
+                        None,
+                    );
+                    // Rising Frutiger Aero translucent glass bubbles
+                    let count = if dense { 7 } else { 4 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * (0.09 + 0.02 * (i % 3) as f32) + fi * 0.16).fract();
+                        let bx = gx + gw * (0.10 + ((fi * 0.23 + 0.07) % 0.82)) + (t * 1.4 + fi * 1.8).sin() * 5.0;
+                        let by = gh * (1.08 - prog * 1.2);
+                        let br = 3.0 + (i % 3) as f32 * 1.8;
+                        let fade = (prog * PI).sin().max(0.0);
+                        let bell = D2D1_ELLIPSE { point: pt(bx, by), radiusX: br, radiusY: br };
+                        self.d2d_ctx.FillEllipse(&bell, self.brush(rgba(0.75, 0.96, 1.0, 0.10 * fade)));
+                        self.d2d_ctx.DrawEllipse(&bell, self.brush(rgba(1.0, 1.0, 1.0, 0.34 * fade)), 0.85, None);
+                        let dot = D2D1_ELLIPSE { point: pt(bx - br * 0.34, by - br * 0.34), radiusX: (br * 0.24).max(0.6), radiusY: (br * 0.24).max(0.6) };
+                        self.d2d_ctx.FillEllipse(&dot, self.brush(rgba(1.0, 1.0, 1.0, 0.56 * fade)));
+                    }
+                }
+                BgStyle::WhatsApp => {
+                    let count = if dense { 5 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * 0.08 + fi * 0.22).fract();
+                        let px = gx + gw * (0.16 + ((fi * 0.25) % 0.72));
+                        let py = gh * (0.98 - prog * 0.96);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.4, radiusY: 1.4 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(c1, 0.22 * fade)));
+                    }
+                }
+                BgStyle::YtMusic => {
+                    if playing {
+                        let sx = gx + gw * (0.5 + 0.35 * (t * 0.45).sin());
+                        let spot_stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.14 + beat * 0.10) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c1, 0.0) },
+                        ];
+                        if let Ok(sp) = self.create_radial_brush(pt(sx, 0.0), gw * 0.36, gh * 0.85, &spot_stops) {
+                            self.d2d_ctx.FillRectangle(&d2d_rect(glass), &sp);
+                        }
+                    }
+                    let count = if dense { 5 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * 0.12 + fi * 0.21).fract();
+                        let px = gx + gw * (0.12 + ((fi * 0.28) % 0.78));
+                        let py = gh * (1.02 - prog * 1.08);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.3, radiusY: 1.3 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(c1, 0.28 * fade)));
+                    }
+                }
+                BgStyle::SilverFiligree => {
+                    let count = if dense { 5 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * 0.075 + fi * 0.23).fract();
+                        let px = gx + gw * (0.14 + ((fi * 0.26) % 0.74)) + (t * 0.8 + fi).sin() * 3.5;
+                        let py = gh * (1.02 - prog * 1.05);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.3, radiusY: 1.3 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(c2, 0.30 * fade)));
+                    }
+                    let mcx = gx + gw * 0.5;
+                    let tw = 0.5 + 0.5 * (t * 3.2).sin();
+                    let s = 2.0 + tw * 1.4;
+                    let dbr = self.brush(rgba(1.0, 0.96, 0.82, 0.35 * tw));
+                    self.d2d_ctx.DrawLine(pt(mcx - s, 4.5), pt(mcx + s, 4.5), dbr, 0.8, None);
+                    self.d2d_ctx.DrawLine(pt(mcx, 4.5 - s), pt(mcx, 4.5 + s), dbr, 0.8, None);
+                }
+                BgStyle::ZzzStreet => {
+                    if playing {
+                        let off = (t * 28.0) % 10.0;
+                        let sbr = self.brush(rgb_a(c1, 0.14));
+                        let mut sx = gx - 10.0 + off;
+                        while sx < gx + gw + 10.0 {
+                            self.d2d_ctx.DrawLine(pt(sx + 3.0, 0.0), pt(sx, 5.5), sbr, 2.2, None);
+                            sx += 10.0;
+                        }
+                        let spark_n = if dense { 4 } else { 2 };
+                        for i in 0..spark_n {
+                            let fi = i as f32;
+                            let cyc = (t * 1.6 + fi * 0.37).fract();
+                            if cyc < 0.25 {
+                                let a = 1.0 - cyc / 0.25;
+                                let px = gx + gw * (0.18 + ((fi * 0.29) % 0.68));
+                                let py = gh * (0.25 + ((fi * 0.41) % 0.55));
+                                let col = if i % 2 == 0 { c1 } else { c2 };
+                                self.d2d_ctx.DrawLine(pt(px - 3.5, py + 1.5), pt(px + 3.5, py - 1.5), self.brush(rgb_a(col, 0.65 * a)), 1.4, None);
+                            }
+                        }
+                    }
+                }
+                BgStyle::AstralExpress => {
+                    // Background twinkling star dust
+                    let stars = if dense { 6 } else { 3 };
+                    for i in 0..stars {
+                        let fi = i as f32;
+                        let sx = gx + gw * (0.10 + ((fi * 0.19 + 0.07) % 0.84));
+                        let sy = gh * (0.16 + ((fi * 0.31 + 0.11) % 0.72));
+                        let tw = 0.25 + 0.75 * (0.5 + 0.5 * (t * (1.8 + 0.4 * (i % 3) as f32) + fi * 2.1).sin());
+                        let ell = D2D1_ELLIPSE { point: pt(sx, sy), radiusX: 0.9 + tw * 0.6, radiusY: 0.9 + tw * 0.6 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgba(0.95, 0.98, 1.0, 0.36 * tw)));
+                    }
+                    // Periodic diagonal shooting warp comets
+                    if playing {
+                        for i in 0..2 {
+                            let fi = i as f32;
+                            let cyc = (t * 0.28 + fi * 0.52).fract();
+                            if cyc < 0.32 {
+                                let p = cyc / 0.32;
+                                let fade = (p * PI).sin();
+                                let hx = gx + gw * (0.15 + fi * 0.35 + p * 0.58);
+                                let hy = gh * (0.06 + fi * 0.18 + p * 0.52);
+                                let col = if i == 0 { c1 } else { c2 };
+                                self.d2d_ctx.DrawLine(
+                                    pt(hx - 22.0, hy - 14.0),
+                                    pt(hx, hy),
+                                    self.brush(rgb_a(col, 0.52 * fade)),
+                                    1.4,
+                                    Some(&self.round_stroke),
+                                );
+                                let hd = D2D1_ELLIPSE { point: pt(hx, hy), radiusX: 1.4, radiusY: 1.4 };
+                                self.d2d_ctx.FillEllipse(&hd, self.brush(rgba(1.0, 0.99, 0.94, 0.85 * fade)));
+                            }
+                        }
+                    }
+                }
+                BgStyle::DiscordClient => {
+                    if playing {
+                        let p = (t * 0.65).fract();
+                        let rx = gx + 3.5;
+                        let ry = gh * 0.5;
+                        let rad = 3.0 + p * 18.0;
+                        let ell = D2D1_ELLIPSE { point: pt(rx, ry), radiusX: rad, radiusY: rad };
+                        self.d2d_ctx.DrawEllipse(&ell, self.brush(rgb_a(c2, 0.26 * (1.0 - p))), 1.0, None);
+                    }
+                }
+                BgStyle::MinecraftGui => {
+                    // Authentic blocky axis-aligned pixel XP orbs bobbing upward
+                    let count = if dense { 6 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * (0.10 + 0.02 * (i % 3) as f32) + fi * 0.19).fract();
+                        let px = (gx + gw * (0.12 + ((fi * 0.24) % 0.78)) + (t * 1.5 + fi).sin() * 2.5).round();
+                        let py = (gh * (1.04 - prog * 1.12)).round();
+                        let sz = if i % 2 == 0 { 4.0 } else { 3.0 };
+                        let fade = (prog * PI).sin().max(0.0);
+                        let fill_c = if i % 3 == 0 {
+                            rgba(0.62, 0.98, 0.22, 0.42 * fade)
+                        } else if i % 3 == 1 {
+                            rgb_a(c1, 0.42 * fade)
+                        } else {
+                            rgb_a(c2, 0.42 * fade)
+                        };
+                        let sq = d2d_rect(RectF::new(px, py, sz, sz));
+                        self.d2d_ctx.FillRectangle(&sq, self.brush(fill_c));
+                        self.d2d_ctx.DrawRectangle(&sq, self.brush(rgba(0.0, 0.0, 0.0, 0.36 * fade)), 0.8, None);
+                    }
+                }
+                BgStyle::TacticalHud => {
+                    let ms = (gh * 0.52).clamp(20.0, 44.0);
+                    let rcx = gx + gw - ms * 0.5 - 12.0;
+                    let rcy = gh * 0.52;
+                    let rr = ms * 0.46;
+                    let ang = t * 1.7;
+                    for s in 0..4 {
+                        let a = ang - s as f32 * 0.16;
+                        let fa = 0.28 * (1.0 - s as f32 * 0.24);
+                        self.d2d_ctx.DrawLine(
+                            pt(rcx, rcy),
+                            pt(rcx + a.cos() * rr, rcy + a.sin() * rr),
+                            self.brush(rgb_a(c2, fa)),
+                            if s == 0 { 1.3 } else { 1.0 },
+                            None,
+                        );
+                    }
+                    let ping = (t * 0.9).fract();
+                    let px = rcx + rr * 0.42;
+                    let py = rcy - rr * 0.28;
+                    let pell = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.5 + ping * 4.5, radiusY: 1.5 + ping * 4.5 };
+                    self.d2d_ctx.DrawEllipse(&pell, self.brush(rgb_a(c2, 0.45 * (1.0 - ping))), 0.9, None);
+                    let pdot = D2D1_ELLIPSE { point: pt(px, py), radiusX: 1.4, radiusY: 1.4 };
+                    self.d2d_ctx.FillEllipse(&pdot, self.brush(rgb_a(c2, 0.72)));
+                }
+                BgStyle::LifeHud => {
+                    let count = if dense { 6 } else { 3 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * (0.09 + 0.015 * (i % 3) as f32) + fi * 0.18).fract();
+                        let px = gx + gw * (0.12 + ((fi * 0.23) % 0.78)) + (t * 0.9 + fi).sin() * 4.0;
+                        let py = gh * (1.05 - prog * 1.12);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let dh = 3.2 + (i % 2) as f32 * 1.4;
+                        let dw = dh * 0.56;
+                        let col = if i % 2 == 0 { rgba(0.28, 0.90, 0.42, 0.22 * fade) } else { rgb_a(c2, 0.20 * fade) };
+                        self.fill_quad(&self.d2d_ctx, pt(px, py - dh), pt(px + dw, py), pt(px, py + dh), pt(px - dw, py), self.brush(col));
+                    }
+                }
+                BgStyle::MythicCrest => {
+                    // Rising golden-crimson battle embers
+                    let count = if dense { 7 } else { 4 };
+                    for i in 0..count {
+                        let fi = i as f32;
+                        let prog = (t * (0.12 + 0.02 * (i % 3) as f32) + fi * 0.17).fract();
+                        let px = gx + gw * (0.10 + ((fi * 0.24) % 0.80)) + (t * 1.5 + fi * 1.6).sin() * 4.5;
+                        let py = gh * (1.04 - prog * 1.12);
+                        let fade = (prog * PI).sin().max(0.0);
+                        let col = if i % 2 == 0 { c1 } else { c2 };
+                        let r = 1.2 + (i % 2) as f32 * 0.6 + beat * 0.5;
+                        let ell = D2D1_ELLIPSE { point: pt(px, py), radiusX: r, radiusY: r };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(col, 0.36 * fade)));
+                    }
+                    // Pulsing Lord & Turtle objective rings on Land of Dawn minimap
+                    let ms = (gh * 0.52).clamp(20.0, 44.0);
+                    let mx = gx + gw - ms - 12.0;
+                    let my = (gh - ms) * 0.52;
+                    let pulse = (t * 1.1).fract();
+                    let lr = 2.0 + pulse * 4.6;
+                    let l_ell = D2D1_ELLIPSE { point: pt(mx + ms * 0.32, my + ms * 0.32), radiusX: lr, radiusY: lr };
+                    self.d2d_ctx.DrawEllipse(&l_ell, self.brush(rgba(0.61, 0.24, 1.0, 0.55 * (1.0 - pulse))), 0.9, None);
+                    let tp = (t * 1.1 + 0.5).fract();
+                    let tr = 2.0 + tp * 4.6;
+                    let t_ell = D2D1_ELLIPSE { point: pt(mx + ms * 0.68, my + ms * 0.68), radiusX: tr, radiusY: tr };
+                    self.d2d_ctx.DrawEllipse(&t_ell, self.brush(rgba(0.06, 0.76, 0.52, 0.55 * (1.0 - tp))), 0.9, None);
+                }
+            }
+        }
+    }
+
+    fn draw_living_optics(
+        &self,
+        glass: RectF,
+        outer_rr: &D2D1_ROUNDED_RECT,
+        ui: &UiState,
+        _pal: &ThemePalette,
+        c1: Rgb,
+        c2: Rgb,
+        t: f32,
+    ) {
+        let design = ui.cfg.theme.design();
+        unsafe {
+            // Subtle drifting internal caustic light ribbon (skipped on OLED Stealth & Minecraft)
+            if ui.media.playing && !matches!(design.bg, BgStyle::Stealth | BgStyle::MinecraftGui) {
+                let cx = glass.x + glass.w * (0.20 + 0.60 * (0.5 + 0.5 * (t * 0.28).sin()));
+                let c_stops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: rgba(1.0, 1.0, 1.0, 0.0) },
+                    D2D1_GRADIENT_STOP { position: 0.5, color: rgba(1.0, 1.0, 1.0, 0.055 + 0.03 * ui.beat_pulse) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: rgba(1.0, 1.0, 1.0, 0.0) },
+                ];
+                if let Ok(cb) = self.create_linear_brush(
+                    pt(cx - 50.0, 0.0),
+                    pt(cx + 50.0, glass.h * 0.55),
+                    &c_stops,
+                ) {
+                    self.d2d_ctx.FillRectangle(
+                        &d2d_rect(RectF::new(glass.x, 0.0, glass.w, glass.h * 0.55)),
+                        &cb,
+                    );
+                }
+            }
+
+            // Cursor-reactive chromatic prism dispersion
+            if ui.glint_alpha > 0.01 && design.bg != BgStyle::Stealth {
+                let ga = ui.glint_alpha;
+                let s1 = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.10 * ga) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c1, 0.0) },
+                ];
+                if let Ok(b1) = self.create_radial_brush(
+                    pt(ui.smooth_mouse_x - 8.0, ui.smooth_mouse_y - 4.0),
+                    92.0,
+                    92.0,
+                    &s1,
+                ) {
+                    self.d2d_ctx.FillRoundedRectangle(outer_rr, &b1);
+                }
+                let s2 = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c2, 0.09 * ga) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.0) },
+                ];
+                if let Ok(b2) = self.create_radial_brush(
+                    pt(ui.smooth_mouse_x + 8.0, ui.smooth_mouse_y + 4.0),
+                    92.0,
+                    92.0,
+                    &s2,
+                ) {
+                    self.d2d_ctx.FillRoundedRectangle(outer_rr, &b2);
+                }
+            }
+
+            // Expanding theme-switch luminous wave
+            if ui.theme_pulse_t > 0.01 {
+                let p = 1.0 - ui.theme_pulse_t;
+                let ease = 1.0 - (1.0 - p).powi(3);
+                let max_r = (glass.w * glass.w + glass.h * glass.h).sqrt() * 0.65;
+                let r = max_r * ease;
+                let w_cx = glass.x + glass.w * 0.5;
+                let w_cy = glass.h * 0.5;
+                let a = ui.theme_pulse_t;
+                let ell = D2D1_ELLIPSE { point: pt(w_cx, w_cy), radiusX: r, radiusY: r };
+                self.d2d_ctx.FillEllipse(&ell, self.brush(rgb_a(c1, 0.09 * a)));
+                self.d2d_ctx.DrawEllipse(&ell, self.brush(rgba(1.0, 1.0, 1.0, 0.36 * a)), 2.0 * a + 0.5, None);
+            }
+        }
+    }
+
+    fn draw_ripples(&self, ui: &UiState) {
+        unsafe {
+            for r in &ui.ripples {
+                if !r.active {
+                    continue;
+                }
+                let p = (r.age / r.duration).clamp(0.0, 1.0);
+                let ease = 1.0 - (1.0 - p).powi(3);
+                let fade = (1.0 - p).powf(1.4);
+                let rad = (r.max_r * ease).max(1.0);
+                let ell = D2D1_ELLIPSE {
+                    point: pt(r.x, r.y),
+                    radiusX: rad,
+                    radiusY: rad,
+                };
+                self.d2d_ctx
+                    .FillEllipse(&ell, self.brush(rgb_a(r.color, 0.14 * fade)));
+                self.d2d_ctx
+                    .DrawEllipse(&ell, self.brush(rgba(1.0, 1.0, 1.0, 0.32 * fade)), 1.15, None);
+            }
+        }
+    }
+
+    fn draw_scrub_preview(&self, glass: RectF, card_ox: f32, ui: &UiState, pal: &ThemePalette) {
+        if ui.expand_t <= 0.70 {
+            return;
+        }
+        let accent = ui.effective_accent();
+        let fmts = self.fmts(ui.cfg.theme);
+
+        // Progress time preview bubble on hover/drag
+        let prog_vis = if ui.active_drag == Some(DragSlider::Progress) {
+            1.0
+        } else {
+            ui.prog_hover_t
+        };
+        if prog_vis > 0.15 && ui.media.connected && ui.media.duration_ms > 0 {
+            let hit = self.card_layout.progress_hit;
+            let gx_hit = card_ox + hit.x;
+            let ratio = if ui.active_drag == Some(DragSlider::Progress) {
+                (ui.extrapolated_position_ms() as f32 / ui.media.duration_ms as f32).clamp(0.0, 1.0)
+            } else {
+                ((ui.mouse_x - gx_hit) / hit.w).clamp(0.0, 1.0)
+            };
+            let ms = (ratio * ui.media.duration_ms as f32).round() as u64;
+            let label = format_time(ms);
+            let bw = 42.0;
+            let bh = 18.0;
+            let cx = (gx_hit + hit.w * ratio).clamp(glass.x + bw * 0.5 + 4.0, glass.right() - bw * 0.5 - 4.0);
+            let by = hit.y - bh - 3.0;
+            let brect = RectF::new(cx - bw * 0.5, by, bw, bh);
+            let brr = rounded_rect(brect, 6.0);
+            unsafe {
+                self.d2d_ctx.FillRoundedRectangle(
+                    &brr,
+                    self.brush(rgba(pal.toast_bg[0], pal.toast_bg[1], pal.toast_bg[2], 0.94 * prog_vis)),
+                );
+                self.d2d_ctx.DrawRoundedRectangle(
+                    &brr,
+                    self.brush(rgb_a(accent, 0.78 * prog_vis)),
+                    0.95,
+                    None,
+                );
+                self.fill_triangle(
+                    &self.d2d_ctx,
+                    pt(cx - 3.5, brect.bottom()),
+                    pt(cx + 3.5, brect.bottom()),
+                    pt(cx, brect.bottom() + 3.5),
+                    self.brush(rgb_a(accent, 0.85 * prog_vis)),
+                );
+            }
+            self.draw_text(&label, brect, &fmts.toast, rgba(1.0, 1.0, 1.0, 0.98 * prog_vis), false);
+        }
+
+        // Volume or Opacity percentage preview bubble during active drag
+        let drag_info = match ui.active_drag {
+            Some(DragSlider::Volume) if ui.audio.available => {
+                let ratio = if ui.audio.muted { 0.0 } else { ui.audio.volume.clamp(0.0, 1.0) };
+                Some((self.card_layout.vol_slider_hit, ratio, format!("{}%", (ratio * 100.0).round() as i32)))
+            }
+            Some(DragSlider::Opacity) => {
+                let ratio = ((ui.cfg.opacity - 0.10) / (0.95 - 0.10)).clamp(0.0, 1.0);
+                Some((self.card_layout.opacity_slider_hit, ratio, format!("{}%", (ui.cfg.opacity * 100.0).round() as i32)))
+            }
+            _ => None,
+        };
+        if let Some((hit, ratio, label)) = drag_info {
+            let gx_hit = card_ox + hit.x;
+            let bw = 40.0;
+            let bh = 18.0;
+            let cx = (gx_hit + hit.w * ratio).clamp(glass.x + bw * 0.5 + 4.0, glass.right() - bw * 0.5 - 4.0);
+            let by = hit.y - bh - 4.0;
+            let brect = RectF::new(cx - bw * 0.5, by, bw, bh);
+            let brr = rounded_rect(brect, 6.0);
+            unsafe {
+                self.d2d_ctx.FillRoundedRectangle(
+                    &brr,
+                    self.brush(rgba(pal.toast_bg[0], pal.toast_bg[1], pal.toast_bg[2], 0.95)),
+                );
+                self.d2d_ctx.DrawRoundedRectangle(&brr, self.brush(rgb_a(accent, 0.85)), 1.0, None);
+            }
+            self.draw_text(&label, brect, &fmts.toast, rgba(1.0, 1.0, 1.0, 0.99), false);
+        }
+    }
+
+    fn fill_quad<B: windows::core::Param<windows::Win32::Graphics::Direct2D::ID2D1Brush>>(
+        &self,
+        ctx: &ID2D1DeviceContext,
+        p1: D2D_POINT_2F,
+        p2: D2D_POINT_2F,
+        p3: D2D_POINT_2F,
+        p4: D2D_POINT_2F,
+        br: B,
+    ) {
+        unsafe {
+            let Ok(path) = self.d2d_factory.CreatePathGeometry() else {
+                return;
+            };
+            let Ok(sink) = path.Open() else { return };
+            sink.BeginFigure(
+                p1,
+                windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED,
+            );
+            sink.AddLine(p2);
+            sink.AddLine(p3);
+            sink.AddLine(p4);
+            sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED);
+            let _ = sink.Close();
+            ctx.FillGeometry(&path, br, None);
         }
     }
 

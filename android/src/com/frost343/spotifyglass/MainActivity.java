@@ -1,5 +1,7 @@
 package com.frost343.spotifyglass;
 
+import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
@@ -17,12 +19,16 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.LinearInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -49,6 +55,7 @@ public class MainActivity extends Activity {
 
     // Header & Hero
     private TextView statusPill;
+    private ValueAnimator statusPulseAnimator;
     private TextView toggleBtn;
     private TextView ghostBtn;
     private LinearLayout quickActionsRow;
@@ -56,6 +63,8 @@ public class MainActivity extends Activity {
 
     // Segmented tabs (Themes & System built lazily on first open to cut idle RAM/views)
     private FrameLayout tabHost;
+    private View tabIndicator;
+    private LinearLayout tabButtonsRow;
     private TextView[] tabButtons = new TextView[3];
     private LinearLayout[] tabContainers = new LinearLayout[3];
 
@@ -88,6 +97,8 @@ public class MainActivity extends Activity {
     private static final class SwitchBadge {
         final FrameLayout track;
         final View thumb;
+        boolean initialized = false;
+        boolean lastOn = false;
         SwitchBadge(FrameLayout track, View thumb) {
             this.track = track;
             this.thumb = thumb;
@@ -112,16 +123,41 @@ public class MainActivity extends Activity {
         super.onResume();
         prefs.reload();
         if (backdropView != null) {
-            backdropView.invalidate();
+            backdropView.startAnim();
+        }
+        if (previewView != null) {
+            previewView.startAnim();
         }
         refreshStatus();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (backdropView != null) {
+            backdropView.stopAnim();
+        }
+        if (previewView != null) {
+            previewView.stopAnim();
+        }
+        if (statusPulseAnimator != null) {
+            statusPulseAnimator.cancel();
+            statusPulseAnimator = null;
+        }
+        if (statusPill != null) {
+            statusPill.setAlpha(1f);
+        }
     }
 
     @Override
     protected void onStop() {
         super.onStop();
         if (backdropView != null) {
+            backdropView.stopAnim();
             backdropView.releaseShaders();
+        }
+        if (previewView != null) {
+            previewView.stopAnim();
         }
     }
 
@@ -129,6 +165,7 @@ public class MainActivity extends Activity {
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (level >= TRIM_MEMORY_UI_HIDDEN && backdropView != null) {
+            backdropView.stopAnim();
             backdropView.releaseShaders();
         }
     }
@@ -293,6 +330,7 @@ public class MainActivity extends Activity {
         toggleBtn.setEllipsize(TextUtils.TruncateAt.END);
         toggleBtn.setPadding(dp(14f), 0, dp(14f), 0);
         toggleBtn.setOnClickListener(v -> onToggleWidget());
+        attachSpringTouch(toggleBtn);
         LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48f));
         card.addView(toggleBtn, ctaLp);
@@ -317,6 +355,7 @@ public class MainActivity extends Activity {
                 ghostBtn.postDelayed(this::refreshStatus, 180L);
             }
         });
+        attachSpringTouch(ghostBtn);
         LinearLayout.LayoutParams ghostLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1.25f);
         ghostLp.rightMargin = dp(8f);
@@ -341,6 +380,7 @@ public class MainActivity extends Activity {
             }
             Toast.makeText(this, "Pill centrada arriba", Toast.LENGTH_SHORT).show();
         });
+        attachSpringTouch(centerBtn);
         LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 0.85f);
         quickActionsRow.addView(centerBtn, centerLp);
@@ -350,9 +390,8 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private LinearLayout buildTabBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
+    private FrameLayout buildTabBar() {
+        FrameLayout bar = new FrameLayout(this);
         bar.setPadding(dp(4f), dp(4f), dp(4f), dp(4f));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(15f));
@@ -360,6 +399,12 @@ public class MainActivity extends Activity {
         bg.setStroke(dp(1f), Color.argb(42, 255, 255, 255));
         bar.setBackground(bg);
 
+        // Sliding luminous pill underneath labels
+        tabIndicator = new View(this);
+        bar.addView(tabIndicator, new FrameLayout.LayoutParams(dp(90f), dp(36f)));
+
+        tabButtonsRow = new LinearLayout(this);
+        tabButtonsRow.setOrientation(LinearLayout.HORIZONTAL);
         String[] names = new String[]{"Control", "Temas", "Sistema"};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
@@ -373,13 +418,40 @@ public class MainActivity extends Activity {
             tv.setPadding(dp(6f), 0, dp(6f), 0);
             tv.setOnClickListener(v -> selectTab(idx));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36f), 1f);
-            bar.addView(tv, lp);
+            tabButtonsRow.addView(tv, lp);
             tabButtons[i] = tv;
         }
+        bar.addView(tabButtonsRow, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(36f)));
+        bar.post(() -> positionTabIndicator(currentTab, false));
         return bar;
     }
 
+    private void positionTabIndicator(int tab, boolean animate) {
+        if (tabIndicator == null || tabButtonsRow == null) return;
+        int rowW = tabButtonsRow.getWidth();
+        if (rowW <= 0) return;
+        int segW = rowW / 3;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) tabIndicator.getLayoutParams();
+        if (lp.width != segW) {
+            lp.width = segW;
+            tabIndicator.setLayoutParams(lp);
+        }
+        float tx = tab * segW;
+        if (animate) {
+            tabIndicator.animate()
+                    .translationX(tx)
+                    .setDuration(240L)
+                    .setInterpolator(new OvershootInterpolator(1.05f))
+                    .start();
+        } else {
+            tabIndicator.animate().cancel();
+            tabIndicator.setTranslationX(tx);
+        }
+    }
+
     private void selectTab(int tab) {
+        boolean changed = (currentTab != tab);
         currentTab = tab;
         if (tabContainers[tab] == null) {
             LinearLayout built = (tab == TAB_THEMES) ? buildThemesTab() : buildSystemTab();
@@ -397,27 +469,43 @@ public class MainActivity extends Activity {
         }
         for (int i = 0; i < 3; i++) {
             if (tabContainers[i] != null) {
-                tabContainers[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
+                if (i == tab) {
+                    tabContainers[i].setVisibility(View.VISIBLE);
+                    if (changed) {
+                        tabContainers[i].setAlpha(0f);
+                        tabContainers[i].setTranslationY(dp(10f));
+                        tabContainers[i].animate()
+                                .alpha(1f)
+                                .translationY(0f)
+                                .setDuration(200L)
+                                .start();
+                    }
+                } else {
+                    tabContainers[i].setVisibility(View.GONE);
+                }
             }
         }
         styleTabButtons();
+        positionTabIndicator(tab, changed);
     }
 
     private void styleTabButtons() {
         AppTheme th = AppTheme.of(prefs.themeId);
         int ac = th.accent1;
+        if (tabIndicator != null) {
+            GradientDrawable active = new GradientDrawable();
+            active.setCornerRadius(dp(11.5f));
+            active.setColor(withAlpha(ac, 0.28f));
+            active.setStroke(dp(1f), withAlpha(ac, 0.68f));
+            tabIndicator.setBackground(active);
+        }
         for (int i = 0; i < 3; i++) {
             TextView tv = tabButtons[i];
             if (tv == null) continue;
+            tv.setBackground(null);
             if (i == currentTab) {
-                GradientDrawable active = new GradientDrawable();
-                active.setCornerRadius(dp(11.5f));
-                active.setColor(withAlpha(ac, 0.28f));
-                active.setStroke(dp(1f), withAlpha(ac, 0.68f));
-                tv.setBackground(active);
                 tv.setTextColor(Color.WHITE);
             } else {
-                tv.setBackground(null);
                 tv.setTextColor(Color.argb(165, 214, 226, 242));
             }
         }
@@ -441,6 +529,7 @@ public class MainActivity extends Activity {
         readyBg.setStroke(dp(1f), Color.argb(105, 56, 232, 152));
         permsReadyBanner.setBackground(readyBg);
         permsReadyBanner.setOnClickListener(v -> selectTab(TAB_SYSTEM));
+        attachSpringTouch(permsReadyBanner);
 
         TextView readyTxt = new TextView(this);
         readyTxt.setText("✓ Permisos listos");
@@ -488,6 +577,7 @@ public class MainActivity extends Activity {
                 previewView.invalidate();
                 notifyServicePrefs();
             });
+            attachSpringTouch(tile);
 
             TextView t = new TextView(this);
             t.setText(titles[i]);
@@ -536,6 +626,7 @@ public class MainActivity extends Activity {
                 styleFpsCards();
                 notifyServicePrefs();
             });
+            attachSpringTouch(tile);
 
             TextView t = new TextView(this);
             t.setText(fpsLabels[i]);
@@ -709,6 +800,7 @@ public class MainActivity extends Activity {
                         refreshThemeVisuals();
                         notifyServicePrefs();
                     });
+                    attachSpringTouch(tile);
 
                     // Top row inside swatch: dual-color accent bar + optional check mark
                     LinearLayout topBar = new LinearLayout(this);
@@ -874,6 +966,22 @@ public class MainActivity extends Activity {
     // -------------------------------------------------------------------------
     // UI Helpers
     // -------------------------------------------------------------------------
+    @SuppressLint("ClickableViewAccessibility")
+    private void attachSpringTouch(View v) {
+        v.setOnTouchListener((view, ev) -> {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                view.animate().cancel();
+                view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90L).setInterpolator(null).start();
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                view.animate().cancel();
+                view.animate().scaleX(1f).scaleY(1f).setDuration(190L)
+                        .setInterpolator(new OvershootInterpolator(2.0f)).start();
+            }
+            return false;
+        });
+    }
+
     private LinearLayout makeGlassCard(float radiusDp, int fillColor, int strokeColor) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -1019,9 +1127,20 @@ public class MainActivity extends Activity {
         thBg.setColor(on ? Color.WHITE : Color.argb(215, 220, 228, 238));
         sw.thumb.setBackground(thBg);
 
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sw.thumb.getLayoutParams();
-        lp.leftMargin = on ? dp(23f) : dp(3f);
-        sw.thumb.setLayoutParams(lp);
+        float targetTx = on ? dp(20f) : 0f;
+        if (!sw.initialized) {
+            sw.thumb.setTranslationX(targetTx);
+            sw.initialized = true;
+            sw.lastOn = on;
+        } else if (sw.lastOn != on) {
+            sw.lastOn = on;
+            sw.thumb.animate().cancel();
+            sw.thumb.animate()
+                    .translationX(targetTx)
+                    .setDuration(180L)
+                    .setInterpolator(new OvershootInterpolator(1.2f))
+                    .start();
+        }
     }
 
     private void styleNeutralBadge(TextView tv, String label) {
@@ -1244,6 +1363,22 @@ public class MainActivity extends Activity {
             spBg.setStroke(dp(1f), Color.argb(56, 255, 255, 255));
         }
         statusPill.setBackground(spBg);
+        if (OverlayService.isRunning) {
+            if (statusPulseAnimator == null) {
+                statusPulseAnimator = ValueAnimator.ofFloat(0.72f, 1f);
+                statusPulseAnimator.setDuration(1400L);
+                statusPulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
+                statusPulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                statusPulseAnimator.addUpdateListener(a -> statusPill.setAlpha((Float) a.getAnimatedValue()));
+                statusPulseAnimator.start();
+            }
+        } else {
+            if (statusPulseAnimator != null) {
+                statusPulseAnimator.cancel();
+                statusPulseAnimator = null;
+            }
+            statusPill.setAlpha(1f);
+        }
 
         // Hero CTA
         GradientDrawable cta;
@@ -1317,21 +1452,58 @@ public class MainActivity extends Activity {
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color));
     }
 
+    private static float frac01(float v) {
+        float r = v - (float) Math.floor(v);
+        return r < 0f ? r + 1f : r;
+    }
+
     // -------------------------------------------------------------------------
-    // Ambient Aurora Backdrop (zero animation loop / 0% idle CPU)
+    // Living Ambient Aurora Backdrop (paused automatically off-screen / 0% idle CPU)
     // -------------------------------------------------------------------------
     private static final class AuroraBackdropView extends View {
+        private final float density;
         private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint orb1Paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint orb2Paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint motePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int accent1 = Color.rgb(34, 229, 168);
         private int accent2 = Color.rgb(56, 189, 248);
         private int lastW = -1;
         private int lastH = -1;
         private boolean dirty = true;
+        private ValueAnimator anim;
+        private final long startMs = SystemClock.uptimeMillis();
+        private float phase = 0f;
 
         AuroraBackdropView(Context ctx) {
             super(ctx);
+            density = ctx.getResources().getDisplayMetrics().density;
+        }
+
+        void startAnim() {
+            if (anim != null && anim.isRunning()) return;
+            anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(10000L);
+            anim.setRepeatCount(ValueAnimator.INFINITE);
+            anim.setInterpolator(new LinearInterpolator());
+            anim.addUpdateListener(a -> {
+                phase = (SystemClock.uptimeMillis() - startMs) * 0.001f;
+                invalidate();
+            });
+            anim.start();
+        }
+
+        void stopAnim() {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            stopAnim();
         }
 
         void setTheme(AppTheme th) {
@@ -1359,17 +1531,16 @@ public class MainActivity extends Activity {
                     new float[]{0f, 0.52f, 1f},
                     Shader.TileMode.CLAMP));
 
-            float r1 = Math.max(w, h) * 0.52f;
+            // Unit centered RadialGradients translated/scaled each frame (zero per-frame allocs)
             orb1Paint.setShader(new RadialGradient(
-                    w * 0.14f, h * 0.08f, r1,
-                    withAlpha(accent1, 0.24f),
+                    0f, 0f, 1f,
+                    withAlpha(accent1, 0.25f),
                     withAlpha(accent1, 0f),
                     Shader.TileMode.CLAMP));
 
-            float r2 = Math.max(w, h) * 0.48f;
             orb2Paint.setShader(new RadialGradient(
-                    w * 0.90f, h * 0.78f, r2,
-                    withAlpha(accent2, 0.20f),
+                    0f, 0f, 1f,
+                    withAlpha(accent2, 0.21f),
                     withAlpha(accent2, 0f),
                     Shader.TileMode.CLAMP));
 
@@ -1387,29 +1558,95 @@ public class MainActivity extends Activity {
                 rebuildShaders(w, h);
             }
             c.drawRect(0f, 0f, w, h, bgPaint);
-            c.drawRect(0f, 0f, w, h, orb1Paint);
-            c.drawRect(0f, 0f, w, h, orb2Paint);
+
+            float t = phase;
+            float r1 = Math.max(w, h) * 0.56f;
+            float x1 = w * (0.18f + 0.14f * (float) Math.sin(t * 0.35));
+            float y1 = h * (0.12f + 0.10f * (float) Math.cos(t * 0.27));
+            int s1 = c.save();
+            c.translate(x1, y1);
+            c.scale(r1, r1);
+            c.drawCircle(0f, 0f, 1f, orb1Paint);
+            c.restoreToCount(s1);
+
+            float r2 = Math.max(w, h) * 0.52f;
+            float x2 = w * (0.84f + 0.12f * (float) Math.cos(t * 0.31));
+            float y2 = h * (0.76f + 0.10f * (float) Math.sin(t * 0.24));
+            int s2 = c.save();
+            c.translate(x2, y2);
+            c.scale(r2, r2);
+            c.drawCircle(0f, 0f, 1f, orb2Paint);
+            c.restoreToCount(s2);
+
+            // 8 soft rising ambient glass motes
+            for (int i = 0; i < 8; i++) {
+                float speed = 0.032f + 0.008f * (i % 3);
+                float prog = frac01(t * speed + i * 0.137f);
+                float mx = w * (0.08f + ((i * 0.193f + 0.05f) % 0.84f))
+                        + (float) Math.sin(t * 0.55 + i * 1.9) * (14f * density);
+                float my = h * (1.06f - prog * 1.12f);
+                float fade = (float) Math.sin(prog * Math.PI);
+                float mr = (1.6f + (i % 3) * 0.8f) * density;
+                int base = (i % 2 == 0) ? accent1 : accent2;
+                motePaint.setColor(withAlpha(base, 0.22f * fade));
+                c.drawCircle(mx, my, mr, motePaint);
+            }
         }
     }
 
     // -------------------------------------------------------------------------
-    // Live Miniature Pill Preview (reflects theme, pill size & opacity)
+    // Live Animated Miniature Pill Preview (reflects theme, pill size & opacity)
     // -------------------------------------------------------------------------
     private final class PillPreviewView extends View {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.text.TextPaint text = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Path tri = new Path();
+        private final Path clipPath = new Path();
+        private final Path sparkPath = new Path();
         private final RectF pillRect = new RectF();
+        private final RectF arcRect = new RectF();
         private final RectF barRect = new RectF();
-        private Shader cachedTint;
-        private int tintThemeId = -1;
-        private float tintLeft = -1f;
-        private float tintW = -1f;
+        private Shader cachedUnitTint;
+        private int unitTintThemeId = -1;
+        private ValueAnimator anim;
+        private final long startMs = SystemClock.uptimeMillis();
+        private float phase = 0f;
+        private float curW = -1f;
+        private float curH = -1f;
 
         PillPreviewView(Context ctx) {
             super(ctx);
             stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            sheenPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        void startAnim() {
+            if (anim != null && anim.isRunning()) return;
+            anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(10000L);
+            anim.setRepeatCount(ValueAnimator.INFINITE);
+            anim.setInterpolator(new LinearInterpolator());
+            anim.addUpdateListener(a -> {
+                phase = (SystemClock.uptimeMillis() - startMs) * 0.001f;
+                invalidate();
+            });
+            anim.start();
+        }
+
+        void stopAnim() {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            stopAnim();
         }
 
         @Override
@@ -1420,13 +1657,26 @@ public class MainActivity extends Activity {
 
             AppTheme th = AppTheme.of(prefs.themeId);
             float scale = 1.44f;
-            float pw = Math.min(vw - dp(24f), dp(prefs.pillWidthDp() * scale));
-            float ph = Math.min(vh - dp(14f), dp(prefs.pillHeightDp() * scale));
+            float targetW = Math.min(vw - dp(24f), dp(prefs.pillWidthDp() * scale));
+            float targetH = Math.min(vh - dp(14f), dp(prefs.pillHeightDp() * scale));
+            if (curW < 0f || curH < 0f) {
+                curW = targetW;
+                curH = targetH;
+            } else {
+                curW += (targetW - curW) * 0.22f;
+                curH += (targetH - curH) * 0.22f;
+                if (Math.abs(targetW - curW) < 0.5f) curW = targetW;
+                if (Math.abs(targetH - curH) < 0.5f) curH = targetH;
+            }
+            float pw = curW;
+            float ph = curH;
             float left = (vw - pw) * 0.5f;
             float top = (vh - ph) * 0.5f;
             pillRect.set(left, top, left + pw, top + ph);
 
             float rad = Math.min(ph * 0.5f, dp(th.pillRadiusDp * 1.25f));
+            clipPath.reset();
+            clipPath.addRoundRect(pillRect, rad, rad, Path.Direction.CW);
 
             // Pill base fill matching AppTheme opacity formula
             float alpha = Math.max(th.baseAlphaMin, Math.min(th.baseAlphaMax,
@@ -1435,36 +1685,62 @@ public class MainActivity extends Activity {
             fill.setColor(withAlpha(th.baseRgb, Math.max(0.28f, alpha)));
             c.drawRoundRect(pillRect, rad, rad, fill);
 
-            // Subtle dual-accent inner tint sheen (cached)
-            if (cachedTint == null || tintThemeId != th.id
-                    || Math.abs(left - tintLeft) > 0.5f || Math.abs(pw - tintW) > 0.5f) {
-                tintThemeId = th.id;
-                tintLeft = left;
-                tintW = pw;
-                cachedTint = new LinearGradient(
-                        left, top, left + pw, top + ph,
-                        withAlpha(th.accent1, th.isLight ? 0.14f : 0.16f),
-                        withAlpha(th.accent2, th.isLight ? 0.10f : 0.12f),
+            // Subtle dual-accent inner tint sheen (unit cached shader scaled per frame, zero allocs)
+            if (cachedUnitTint == null || unitTintThemeId != th.id) {
+                unitTintThemeId = th.id;
+                cachedUnitTint = new LinearGradient(
+                        0f, 0f, 1f, 1f,
+                        withAlpha(th.accent1, th.isLight ? 0.14f : 0.18f),
+                        withAlpha(th.accent2, th.isLight ? 0.10f : 0.14f),
                         Shader.TileMode.CLAMP);
             }
-            fill.setShader(cachedTint);
-            c.drawRoundRect(pillRect, rad, rad, fill);
+
+            int clipSave = c.save();
+            c.clipPath(clipPath);
+
+            int ts = c.save();
+            c.translate(left, top);
+            c.scale(pw, ph);
+            fill.setShader(cachedUnitTint);
+            c.drawRect(0f, 0f, 1f, 1f, fill);
             fill.setShader(null);
+            c.restoreToCount(ts);
+
+            // Miniature theme-signature ambient particles
+            drawMiniParticles(c, left, top, pw, ph, th, phase);
+
+            // Periodic diagonal glass sheen sweep every ~3.8s
+            float sweepCycle = frac01(phase / 3.8f);
+            if (sweepCycle < 0.34f) {
+                float sp = sweepCycle / 0.34f;
+                float sx = left - pw * 0.25f + sp * pw * 1.5f;
+                float fade = (float) Math.sin(sp * Math.PI);
+                sheenPaint.setStrokeWidth(dp(18f));
+                sheenPaint.setColor(Color.argb(Math.round(34f * fade), 255, 255, 255));
+                c.drawLine(sx - ph * 0.45f, top - dp(6f), sx + ph * 0.45f, top + ph + dp(6f), sheenPaint);
+            }
+
+            c.restoreToCount(clipSave);
 
             // Crisp Liquid Glass rim border
             stroke.setStrokeWidth(dp(1.25f));
             stroke.setColor(withAlpha(th.rimMidHi, 0.72f));
             c.drawRoundRect(pillRect, rad, rad, stroke);
 
-            // Miniature GlassPlay artwork emblem on left
+            // Miniature GlassPlay artwork emblem on left with rotating arc & gentle pulse
             float artD = ph - dp(10f);
             float artCx = left + dp(5f) + artD * 0.5f;
             float artCy = top + ph * 0.5f;
+            float ringPulse = 0.72f + 0.28f * (0.5f + 0.5f * (float) Math.sin(phase * 2.8f));
             fill.setColor(th.isLight ? Color.argb(60, 0, 0, 0) : Color.argb(38, 255, 255, 255));
             c.drawCircle(artCx, artCy, artD * 0.5f, fill);
             stroke.setStrokeWidth(dp(1.1f));
-            stroke.setColor(withAlpha(th.accent2, 0.85f));
-            c.drawCircle(artCx, artCy, artD * 0.34f, stroke);
+            stroke.setColor(withAlpha(th.accent2, 0.35f * ringPulse));
+            c.drawCircle(artCx, artCy, artD * 0.36f, stroke);
+            float arcR = artD * 0.36f;
+            arcRect.set(artCx - arcR, artCy - arcR, artCx + arcR, artCy + arcR);
+            stroke.setColor(withAlpha(th.accent2, 0.92f));
+            c.drawArc(arcRect, phase * 55f, 118f, false, stroke);
 
             float tw = artD * 0.15f;
             float tht = artD * 0.18f;
@@ -1477,16 +1753,17 @@ public class MainActivity extends Activity {
             fill.setColor(withAlpha(th.accent1, 0.98f));
             c.drawPath(tri, fill);
 
-            // Equalizer bars on right
+            // Live bouncing Equalizer bars on right (zero allocations)
             float eqRight = left + pw - dp(10f);
-            float[] heights = new float[]{0.40f, 0.78f, 0.56f, 0.88f};
+            int barCount = 4;
             float barW = dp(2.3f);
             float gap = dp(2.4f);
-            float eqW = heights.length * barW + (heights.length - 1) * gap;
+            float eqW = barCount * barW + (barCount - 1) * gap;
             float eqStart = eqRight - eqW;
-            float eqMaxH = ph * 0.42f;
-            for (int i = 0; i < heights.length; i++) {
-                float bh = Math.max(dp(3f), eqMaxH * heights[i]);
+            float eqMaxH = ph * 0.44f;
+            for (int i = 0; i < barCount; i++) {
+                float wave = 0.25f + 0.75f * (0.5f + 0.5f * (float) Math.sin(phase * (3.2f + i * 0.9f) + i * 1.4f));
+                float bh = Math.max(dp(3f), eqMaxH * wave);
                 float bx = eqStart + i * (barW + gap);
                 barRect.set(bx, artCy - bh * 0.5f, bx + barW, artCy + bh * 0.5f);
                 fill.setColor(i % 2 == 0 ? th.accent1 : th.accent2);
@@ -1518,6 +1795,116 @@ public class MainActivity extends Activity {
                             maxTextW, TextUtils.TruncateAt.END).toString();
                 }
                 c.drawText(subStr, tx, artCy + dp(9.5f), text);
+            }
+        }
+
+        private void drawMiniParticles(Canvas c, float left, float top, float pw, float ph, AppTheme th, float t) {
+            fill.setShader(null);
+            stroke.setShader(null);
+            switch (th.bg) {
+                case AERO_GLASS:
+                    for (int i = 0; i < 4; i++) {
+                        float prog = frac01(t * (0.14f + 0.03f * (i % 2)) + i * 0.27f);
+                        float bx = left + pw * (0.18f + i * 0.21f) + (float) Math.sin(t * 1.4f + i) * dp(2.5f);
+                        float by = top + ph * (1.08f - prog * 1.18f);
+                        float br = dp(2.0f + (i % 2) * 1.2f);
+                        float fade = (float) Math.sin(prog * Math.PI);
+                        fill.setColor(withAlpha(Color.rgb(192, 245, 255), 0.14f * fade));
+                        c.drawCircle(bx, by, br, fill);
+                        stroke.setStrokeWidth(dp(0.65f));
+                        stroke.setColor(withAlpha(Color.WHITE, 0.42f * fade));
+                        c.drawCircle(bx, by, br, stroke);
+                        fill.setColor(withAlpha(Color.WHITE, 0.60f * fade));
+                        c.drawCircle(bx - br * 0.34f, by - br * 0.34f, Math.max(dp(0.45f), br * 0.22f), fill);
+                    }
+                    break;
+                case ASTRAL_EXPRESS:
+                    for (int i = 0; i < 3; i++) {
+                        float pulse = 0.65f + 0.35f * (0.5f + 0.5f * (float) Math.sin(t * 2.6f + i * 2.1f));
+                        float sx = left + pw * (0.58f + i * 0.15f);
+                        float sy = top + ph * (i == 1 ? 0.68f : 0.28f);
+                        float sl = dp(2.4f + (i == 0 ? 1.1f : 0.3f)) * pulse;
+                        float tw = sl * 0.24f;
+                        sparkPath.reset();
+                        sparkPath.moveTo(sx, sy - sl);
+                        sparkPath.lineTo(sx + tw, sy - tw);
+                        sparkPath.lineTo(sx + sl, sy);
+                        sparkPath.lineTo(sx + tw, sy + tw);
+                        sparkPath.lineTo(sx, sy + sl);
+                        sparkPath.lineTo(sx - tw, sy + tw);
+                        sparkPath.lineTo(sx - sl, sy);
+                        sparkPath.lineTo(sx - tw, sy - tw);
+                        sparkPath.close();
+                        fill.setColor(withAlpha(i == 1 ? th.accent2 : th.accent1, 0.72f * pulse));
+                        c.drawPath(sparkPath, fill);
+                    }
+                    break;
+                case MYTHIC_CREST:
+                    for (int i = 0; i < 4; i++) {
+                        float prog = frac01(t * (0.18f + 0.04f * (i % 2)) + i * 0.23f);
+                        float ex = left + pw * (0.20f + i * 0.19f) + (float) Math.sin(t * 1.8f + i) * dp(2.2f);
+                        float ey = top + ph * (1.06f - prog * 1.16f);
+                        float fade = (float) Math.sin(prog * Math.PI);
+                        fill.setColor(withAlpha(i % 2 == 0 ? th.accent1 : th.accent2, 0.44f * fade));
+                        c.drawCircle(ex, ey, dp(1.2f + (i % 2) * 0.5f), fill);
+                    }
+                    break;
+                case MINECRAFT_GUI:
+                    for (int i = 0; i < 4; i++) {
+                        float prog = frac01(t * (0.14f + 0.03f * (i % 2)) + i * 0.25f);
+                        float px = Math.round(left + pw * (0.18f + i * 0.20f));
+                        float py = Math.round(top + ph * (1.06f - prog * 1.14f));
+                        float sz = dp(i % 2 == 0 ? 2.8f : 2.1f);
+                        float fade = (float) Math.sin(prog * Math.PI);
+                        fill.setColor(i % 2 == 0 ? withAlpha(Color.rgb(158, 250, 56), 0.46f * fade)
+                                : withAlpha(th.accent1, 0.42f * fade));
+                        c.drawRect(px, py, px + sz, py + sz, fill);
+                    }
+                    break;
+                case SILVER_FILIGREE: {
+                    float gcx = left + pw - dp(14f);
+                    float gcy = top + ph * 0.5f;
+                    float gr = ph * 0.42f;
+                    stroke.setStrokeWidth(dp(0.95f));
+                    stroke.setColor(withAlpha(th.accent2, 0.28f));
+                    for (int i = 0; i < 8; i++) {
+                        double a = t * 0.65 + i * (Math.PI * 0.25);
+                        c.drawLine(
+                                gcx + (float) Math.cos(a) * (gr * 0.62f),
+                                gcy + (float) Math.sin(a) * (gr * 0.62f),
+                                gcx + (float) Math.cos(a) * gr,
+                                gcy + (float) Math.sin(a) * gr,
+                                stroke);
+                    }
+                    break;
+                }
+                case FROST_SLAB:
+                    for (int i = 0; i < 4; i++) {
+                        float prog = frac01(t * 0.13f + i * 0.24f);
+                        float fx = left + pw * (0.18f + i * 0.21f + prog * 0.06f);
+                        float fy = top - dp(2f) + prog * (ph + dp(6f));
+                        float d = dp(1.5f + (i % 2) * 0.5f);
+                        float fade = (float) Math.sin(prog * Math.PI);
+                        fill.setColor(withAlpha(Color.rgb(228, 248, 255), 0.36f * fade));
+                        sparkPath.reset();
+                        sparkPath.moveTo(fx, fy - d);
+                        sparkPath.lineTo(fx + d * 0.72f, fy);
+                        sparkPath.lineTo(fx, fy + d);
+                        sparkPath.lineTo(fx - d * 0.72f, fy);
+                        sparkPath.close();
+                        c.drawPath(sparkPath, fill);
+                    }
+                    break;
+                default:
+                    for (int i = 0; i < 4; i++) {
+                        float prog = frac01(t * (0.11f + 0.02f * (i % 2)) + i * 0.26f);
+                        float mx = left + pw * (0.18f + i * 0.21f) + (float) Math.sin(t * 0.9f + i) * dp(3f);
+                        float my = top + ph * (1.06f - prog * 1.16f);
+                        float fade = (float) Math.sin(prog * Math.PI);
+                        fill.setColor(withAlpha(i % 2 == 0 ? th.accent1 : th.accent2, 0.22f * fade));
+                        c.drawCircle(mx, my, dp(1.8f + (i % 2) * 0.9f), fill);
+                    }
+                    break;
             }
         }
     }
