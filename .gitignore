@@ -1,0 +1,20 @@
+# Rust build outputs
+/target/
+
+# Local build artifacts & signing certificates
+/build/
+*.exe
+*.dll
+*.pdb
+*.d
+*.cer
+*.pfx
+*.p12
+*.jks
+*.keystore
+
+# Logs & OS files
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
