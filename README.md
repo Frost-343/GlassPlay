@@ -152,6 +152,8 @@ adb install -r dist\GlassPlay-v1.7.3.apk
 
 El archivo `.gitignore` excluye `target/`, `build/`, `dist/`, ejecutables (`.exe`), paquetes (`.apk`) y certificados/claves de firma (`.jks`, `.cer`, `.pfx`).
 
+> **Nota sobre falsos positivos en antivirus:** `glassplay.exe` es un binario nativo en **Rust** distribuido **sin firma de pago**. Por este motivo, algunos motores heurísticos secundarios en VirusTotal (como *Bkav Pro* o *SecureAge*) pueden mostrar falsos positivos genéricos, mientras que los antivirus principales (incluido Microsoft Defender) lo reportan limpio. El código fuente completo es público bajo licencia **GPL-3.0**: puedes verificar el hash `SHA-256` publicado en cada Release o compilar el proyecto directamente desde cero.
+
 ---
 
 ## Arquitectura
