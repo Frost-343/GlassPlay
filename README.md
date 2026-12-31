@@ -7,7 +7,6 @@
   <img src="https://img.shields.io/badge/Android-v1.7.3-0b101b?style=flat-square&labelColor=0284c7" alt="Android v1.7.3" />
   <img src="https://img.shields.io/badge/Temas-22-0b101b?style=flat-square&labelColor=0d9488" alt="22 Temas" />
   <img src="https://img.shields.io/badge/Motor-Zero%20WebView-0b101b?style=flat-square&labelColor=334155" alt="Zero WebView" />
-  <img src="https://img.shields.io/badge/Licencia-Privado-0b101b?style=flat-square&labelColor=1e293b" alt="Privado" />
 </p>
 
 <p align="center">
@@ -203,5 +202,5 @@ GlassPlay/
 ---
 
 <p align="center">
-  <sub>Mantenido por <strong>Frost_343</strong> · Repositorio privado</sub>
+  <sub>Mantenido por <strong>Frost_343</strong> · GlassPlay</sub>
 </p>
