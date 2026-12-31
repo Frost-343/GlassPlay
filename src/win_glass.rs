@@ -1,10 +1,15 @@
 use std::ffi::c_void;
+use std::sync::OnceLock;
 use std::thread;
-use windows::core::{PCSTR, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HANDLE, HWND, RECT};
+use windows::core::{w, PCSTR};
+use windows::Win32::Foundation::{GlobalFree, BOOL, COLORREF, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    DwmFlush, DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, DeleteObject, EnumDisplaySettingsW, SetWindowRgn, DEVMODEW,
+    ENUM_CURRENT_SETTINGS, HRGN, RGN_OR,
 };
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -15,11 +20,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW,
-    SetWindowPos, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST, MSG, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WM_HOTKEY, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT,
+    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, SetLayeredWindowAttributes,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_NOTOPMOST,
+    HWND_TOP, HWND_TOPMOST, LWA_ALPHA, MSG, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_HOTKEY,
+    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
 #[repr(C)]
@@ -98,16 +104,23 @@ pub fn apply_backdrop_blur(hwnd: HWND, enabled: bool, acrylic_tint: u32) {
             std::mem::size_of_val(&corner) as u32,
         );
 
-        let user32: Vec<u16> = "user32.dll\0".encode_utf16().collect();
-        let Ok(module) = GetModuleHandleW(PCWSTR(user32.as_ptr())) else {
-            return;
-        };
-        let Some(proc) =
-            GetProcAddress(module, PCSTR(b"SetWindowCompositionAttribute\0".as_ptr()))
+        static SET_WCA: OnceLock<Option<SetWindowCompositionAttributeFn>> = OnceLock::new();
+        let Some(&set_wca) = SET_WCA
+            .get_or_init(|| {
+                let module = GetModuleHandleW(w!("user32.dll")).ok()?;
+                let proc = GetProcAddress(
+                    module,
+                    PCSTR(c"SetWindowCompositionAttribute".as_ptr() as *const u8),
+                )?;
+                Some(std::mem::transmute::<
+                    unsafe extern "system" fn() -> isize,
+                    SetWindowCompositionAttributeFn,
+                >(proc))
+            })
+            .as_ref()
         else {
             return;
         };
-        let set_wca: SetWindowCompositionAttributeFn = std::mem::transmute(proc);
 
         let mut policy = if enabled {
             AccentPolicy {
@@ -138,12 +151,16 @@ pub fn apply_backdrop_blur(hwnd: HWND, enabled: bool, acrylic_tint: u32) {
 pub fn set_click_through(hwnd: HWND, enabled: bool) {
     unsafe {
         let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let flags = (WS_EX_LAYERED | WS_EX_TRANSPARENT).0 as isize;
         let new_ex_style = if enabled {
-            ex_style | WS_EX_TRANSPARENT.0 as isize
+            ex_style | flags
         } else {
-            ex_style & !(WS_EX_TRANSPARENT.0 as isize)
+            ex_style & !flags
         };
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex_style);
+        if enabled {
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        }
         let _ = SetWindowPos(
             hwnd,
             HWND::default(),
@@ -153,6 +170,94 @@ pub fn set_click_through(hwnd: HWND, enabled: bool) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
+    }
+}
+
+/// Exclude/include this window from desktop capture APIs so real-time Liquid Glass
+/// refraction samples what lies strictly behind the widget without recursive feedback.
+pub fn set_exclude_from_capture(hwnd: HWND, exclude: bool) {
+    unsafe {
+        let affinity = if exclude {
+            WDA_EXCLUDEFROMCAPTURE
+        } else {
+            WDA_NONE
+        };
+        let _ = SetWindowDisplayAffinity(hwnd, affinity);
+    }
+}
+
+/// Restrict cross-process hit-testing to `rect` (client physical px), or clear with `None`.
+/// Applied one-shot only while resting in Pill mode (never per-frame during morphs).
+pub fn set_window_hit_region(hwnd: HWND, rect: Option<(i32, i32, i32, i32)>) {
+    unsafe {
+        match rect {
+            Some((left, top, right, bottom)) => {
+                let hrgn = CreateRectRgn(left, top, right.max(left + 1), bottom.max(top + 1));
+                if SetWindowRgn(hwnd, hrgn, false) == 0 {
+                    let _ = DeleteObject(hrgn);
+                }
+            }
+            None => {
+                let _ = SetWindowRgn(hwnd, HRGN::default(), false);
+            }
+        }
+    }
+}
+
+/// Configure the invisible ghost-mode button hit-proxy HWND so DWM never draws any border or shadow.
+pub fn configure_ghost_proxy_window(hwnd: HWND) {
+    unsafe {
+        let no_border: u32 = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &no_border as *const _ as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        let corner = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const _ as *const c_void,
+            std::mem::size_of_val(&corner) as u32,
+        );
+    }
+}
+
+/// Restrict cross-process hit-testing on the invisible ghost-mode proxy HWND strictly to
+/// the union of two client-pixel rectangles (Play/Pause and Next buttons), leaving even the gap pass-through.
+pub fn set_window_dual_hit_region(
+    hwnd: HWND,
+    r1: (i32, i32, i32, i32),
+    r2: (i32, i32, i32, i32),
+) {
+    unsafe {
+        let h1 = CreateRectRgn(r1.0, r1.1, r1.2.max(r1.0 + 1), r1.3.max(r1.1 + 1));
+        let h2 = CreateRectRgn(r2.0, r2.1, r2.2.max(r2.0 + 1), r2.3.max(r2.1 + 1));
+        let _ = CombineRgn(h1, h1, h2, RGN_OR);
+        let _ = DeleteObject(h2);
+        if SetWindowRgn(hwnd, h1, false) == 0 {
+            let _ = DeleteObject(h1);
+        }
+    }
+}
+
+/// Position and show the invisible ghost-mode button proxy without stealing focus.
+pub fn position_ghost_proxy_window(
+    hwnd: HWND,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    always_on_top: bool,
+) {
+    let z = if always_on_top {
+        HWND_TOPMOST
+    } else {
+        HWND_TOP
+    };
+    unsafe {
+        let _ = SetWindowPos(hwnd, z, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
 
@@ -169,6 +274,14 @@ pub fn get_window_bounds(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
         } else {
             None
         }
+    }
+}
+
+/// Wait for the start of a fresh DWM composition frame so subsequent
+/// `SetWindowPos` + `Present(0)` + `DComposition::Commit` land on the same VSync.
+pub fn flush_dwm() {
+    unsafe {
+        let _ = DwmFlush();
     }
 }
 
@@ -197,6 +310,24 @@ pub fn set_window_pos_only(hwnd: HWND, x: i32, y: i32) {
             0,
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
+    }
+}
+
+/// Query current desktop display refresh rate in Hz (fallback 60).
+pub fn current_refresh_hz() -> u32 {
+    unsafe {
+        let mut dm = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        if EnumDisplaySettingsW(None, ENUM_CURRENT_SETTINGS, &mut dm).as_bool()
+            && dm.dmDisplayFrequency >= 30
+            && dm.dmDisplayFrequency <= 480
+        {
+            dm.dmDisplayFrequency
+        } else {
+            60
+        }
     }
 }
 
@@ -245,6 +376,7 @@ pub fn copy_to_clipboard(hwnd: HWND, text: &str) -> bool {
         };
         let ptr = GlobalLock(hmem) as *mut u16;
         if ptr.is_null() {
+            let _ = GlobalFree(hmem);
             let _ = CloseClipboard();
             return false;
         }
@@ -252,6 +384,9 @@ pub fn copy_to_clipboard(hwnd: HWND, text: &str) -> bool {
         let _ = GlobalUnlock(hmem);
 
         let ok = SetClipboardData(CF_UNICODETEXT_FMT, HANDLE(hmem.0)).is_ok();
+        if !ok {
+            let _ = GlobalFree(hmem);
+        }
         let _ = CloseClipboard();
         ok
     }
@@ -275,7 +410,11 @@ where
         );
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+        loop {
+            let ret = GetMessageW(&mut msg, HWND::default(), 0, 0);
+            if !ret.as_bool() || ret.0 == -1 {
+                break;
+            }
             if msg.message == WM_HOTKEY {
                 on_hotkey(msg.wParam.0 as i32);
             }

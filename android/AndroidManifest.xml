@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.frost343.spotifyglass"
-    android:versionCode="4"
-    android:versionName="1.1.0">
+    android:versionCode="15"
+    android:versionName="1.7.3">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -11,11 +11,49 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
+        <!-- Universal music player discovery on Android 11+ (Lark Player, Poweramp, Musicolet, OEM players, etc.) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MUSIC" />
+        </intent>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+
+        <!-- Popular streaming & third-party music players -->
+        <package android:name="com.dywx.larkplayer" />
         <package android:name="com.spotify.music" />
         <package android:name="com.spotify.lite" />
         <package android:name="com.google.android.apps.youtube.music" />
         <package android:name="app.rvx.android.apps.youtube.music" />
         <package android:name="app.revanced.android.apps.youtube.music" />
+        <package android:name="com.maxmpz.audioplayer" />
+        <package android:name="in.krosbits.musicolet" />
+        <package android:name="com.aimp.player" />
+        <package android:name="org.videolan.vlc" />
+        <package android:name="com.sec.android.app.music" />
+        <package android:name="com.miui.player" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="deezer.android.app" />
+        <package android:name="com.aspiro.tidal" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.soundcloud.android" />
+        <package android:name="com.audiomack" />
+        <package android:name="com.piyush.music" />
+        <package android:name="com.rhmsoft.pulsar" />
+        <package android:name="com.kodarkooperativet.blackplayer" />
+        <package android:name="com.musicplayer.blackplayerfree" />
+        <package android:name="code.name.monkey.retromusic" />
+        <package android:name="com.foobar2000.foobar2000" />
+        <package android:name="com.Project100Pi.themusicplayer" />
+        <package android:name="com.jetappfactory.jetaudio" />
+        <package android:name="com.heytap.music" />
+        <package android:name="com.huawei.music" />
+        <package android:name="com.hihonor.music" />
+        <package android:name="com.android.bbkmusic" />
+        <package android:name="com.android.music" />
+
+        <!-- OEM battery/autostart managers -->
         <package android:name="com.miui.securitycenter" />
         <package android:name="com.samsung.android.lool" />
         <package android:name="com.samsung.android.sm_cn" />
@@ -25,8 +63,15 @@
         <package android:name="com.oneplus.security" />
         <package android:name="com.huawei.systemmanager" />
         <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.transsion.phonemaster" />
+        <package android:name="com.transsion.powercenter" />
         <package android:name="com.vivo.permissionmanager" />
         <package android:name="com.iqoo.secure" />
+        <package android:name="cn.nubia.security2" />
+        <package android:name="com.zte.heartyservice" />
+        <package android:name="com.asus.mobilemanager" />
+        <package android:name="com.lenovo.security" />
+        <package android:name="com.meizu.safe" />
     </queries>
 
     <application
@@ -49,7 +94,8 @@
 
         <service
             android:name=".OverlayService"
-            android:exported="false" />
+            android:exported="false"
+            android:stopWithTask="false" />
 
         <service
             android:name=".MediaListenerService"

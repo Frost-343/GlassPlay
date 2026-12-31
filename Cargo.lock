@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "glassplay"
-version = "2.1.0"
+version = "2.9.5"
 dependencies = [
  "serde",
  "serde_json",

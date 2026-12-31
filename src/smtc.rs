@@ -9,7 +9,7 @@ use windows::Media::Control::{
 };
 use windows::Storage::Streams::{Buffer, DataReader, InputStreamOptions};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -73,9 +73,15 @@ impl SmtcController {
         let (tx, rx): (Sender<MediaCommand>, Receiver<MediaCommand>) = mpsc::channel();
 
         thread::spawn(move || {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            struct ComGuard(bool);
+            impl Drop for ComGuard {
+                fn drop(&mut self) {
+                    if self.0 {
+                        unsafe { CoUninitialize() };
+                    }
+                }
             }
+            let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() });
 
             let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
             let mut cached_track_key = String::new();
@@ -104,12 +110,11 @@ impl SmtcController {
                     Duration::from_millis(650)
                 };
 
-                let sticky_id = last_playing_app_id
-                    .as_ref()
-                    .and_then(|(id, ts)| (ts.elapsed() < IDLE_GRACE).then_some(id.as_str()));
-
                 match rx.recv_timeout(timeout) {
                     Ok(cmd) => {
+                        let sticky_id = last_playing_app_id
+                            .as_ref()
+                            .and_then(|(id, ts)| (ts.elapsed() < IDLE_GRACE).then_some(id.as_str()));
                         handle_command(&manager, cmd, sticky_id);
                         while let Ok(more) = rx.try_recv() {
                             handle_command(&manager, more, sticky_id);
@@ -118,6 +123,13 @@ impl SmtcController {
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+
+                // Recover SMTC manager if Explorer/RPC disconnected
+                if let Some(m) = &manager {
+                    if m.GetSessions().is_err() {
+                        manager = None;
+                    }
                 }
 
                 let sticky_id = last_playing_app_id
@@ -383,15 +395,15 @@ fn poll_spotify_state(
         *art_pending_clear = true;
     }
 
+    let window_done = art_refresh_until.is_none_or(|until| now >= until);
     let need_art_read = has_title
         && (track_changed
-            || cached_artwork.is_none()
-            || art_refresh_until.is_some_and(|until| now < until));
+            || art_refresh_until.is_some_and(|until| now < until)
+            || *art_pending_clear);
 
     if need_art_read {
         if let Some(p) = &props {
             let art = read_thumbnail(p);
-            let window_done = art_refresh_until.is_none_or(|until| now >= until);
             match art {
                 Some(bytes) => {
                     if cached_artwork.as_deref() != Some(bytes.as_slice()) {
@@ -410,6 +422,10 @@ fn poll_spotify_state(
                     }
                 }
             }
+        } else if *art_pending_clear && window_done {
+            *cached_artwork = None;
+            *artwork_rev = artwork_rev.wrapping_add(1);
+            *art_pending_clear = false;
         }
     }
 
@@ -484,22 +500,28 @@ fn read_thumbnail(
         return None;
     }
 
-    let size_u32 = size as u32;
-    let buffer = Buffer::Create(size_u32).ok()?;
-    let read_buf = stream
-        .ReadAsync(&buffer, size_u32, InputStreamOptions::ReadAhead)
-        .ok()?
-        .get()
-        .ok()?;
-
-    let reader = DataReader::FromBuffer(&read_buf).ok()?;
-    let len = reader.UnconsumedBufferLength().ok()? as usize;
-    if len == 0 {
+    let total = size as usize;
+    let mut bytes = Vec::with_capacity(total);
+    let buffer = Buffer::Create(size as u32).ok()?;
+    while bytes.len() < total {
+        let remaining = (total - bytes.len()) as u32;
+        let read_buf = stream
+            .ReadAsync(&buffer, remaining, InputStreamOptions::None)
+            .ok()?
+            .get()
+            .ok()?;
+        let reader = DataReader::FromBuffer(&read_buf).ok()?;
+        let len = reader.UnconsumedBufferLength().ok()? as usize;
+        if len == 0 {
+            break;
+        }
+        let start = bytes.len();
+        bytes.resize(start + len, 0);
+        reader.ReadBytes(&mut bytes[start..]).ok()?;
+    }
+    if bytes.is_empty() {
         return None;
     }
-
-    let mut bytes = vec![0u8; len];
-    reader.ReadBytes(&mut bytes).ok()?;
     Some(bytes)
 }
 

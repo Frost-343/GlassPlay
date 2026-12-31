@@ -5,11 +5,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 
@@ -31,6 +33,10 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
     private WindowManager windowManager;
     private WindowManager.LayoutParams lp;
     private LiquidGlassOverlayView overlayView;
+    private View ghostControlsView;
+    private WindowManager.LayoutParams ghostLp;
+    private boolean ghostControlsAttached = false;
+    private final Rect tmpGhostBounds = new Rect();
     private AppPrefs prefs;
 
     private boolean userHidden = false;
@@ -89,6 +95,10 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
+            if (prefs != null) {
+                prefs.widgetWanted = false;
+                prefs.save();
+            }
             stopSelf();
             return START_NOT_STICKY;
         } else if (ACTION_TOGGLE_GHOST.equals(action)) {
@@ -100,6 +110,7 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
             centerTop();
         } else if (ACTION_REFRESH_PREFS.equals(action)) {
             prefs = new AppPrefs(this);
+            MediaListenerService.reloadPrefs(this);
             if (overlayView != null) {
                 overlayView.onExternalSizeChanged();
                 if (!prefs.edgeSnapEnabled && overlayView.getMode() == LiquidGlassOverlayView.Mode.EDGE_TAB) {
@@ -109,10 +120,27 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
             applyVisibility();
         } else if (ACTION_START.equals(action)) {
             userHidden = false;
+            if (prefs != null && !prefs.widgetWanted) {
+                prefs.widgetWanted = true;
+                prefs.save();
+            }
             MediaListenerService.ensureAttached(this);
             applyVisibility();
         }
         return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Keep the floating widget alive when the user closes or swipes away MainActivity
+        if (prefs != null) {
+            prefs.reload();
+        }
+        if (prefs != null && prefs.widgetWanted) {
+            MediaListenerService.ensureAttached(this);
+            applyVisibility();
+        }
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
@@ -130,6 +158,7 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
         isRunning = false;
         isGhostMode = false;
         MediaListenerService.setStateListener(null);
+        removeGhostControlsProxy();
         if (overlayView != null) {
             overlayView.destroy();
             try {
@@ -155,6 +184,18 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
         lp.height = hPx;
         clampParams(dm);
         safeUpdateLayout();
+        syncGhostControlsProxy();
+    }
+
+    @Override
+    public void onResizeCardWindow(int wPx, int hPx) {
+        if (lp == null || overlayView == null) return;
+        DisplayMetrics dm = screenMetrics();
+        lp.width = wPx;
+        lp.height = hPx;
+        clampParams(dm);
+        safeUpdateLayout();
+        syncGhostControlsProxy();
     }
 
     @Override
@@ -174,8 +215,7 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
         float dp = dm.density;
         int snapThreshold = Math.round(18f * dp);
 
-        if (prefs.edgeSnapEnabled && overlayView.getMode() != LiquidGlassOverlayView.Mode.CARD
-                && overlayView.getMode() != LiquidGlassOverlayView.Mode.SETTINGS) {
+        if (prefs.edgeSnapEnabled && overlayView.getMode() != LiquidGlassOverlayView.Mode.CARD) {
             if (lp.x <= snapThreshold) {
                 prefs.edgeSide = AppPrefs.EDGE_LEFT;
                 overlayView.forceEdgeMode(true);
@@ -208,7 +248,97 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
         }
         if (overlayView != null) {
             overlayView.setGhostMode(isGhostMode);
+            overlayView.showToast(isGhostMode ? "Fantasma ON" : "Fantasma OFF");
         }
+        syncGhostControlsProxy();
+    }
+
+    /**
+     * In Ghost Mode on Pill with inline buttons enabled, attaches a tiny transparent touch-only
+     * proxy window strictly over [Play/Pause, Next] so ONLY those two buttons are clickable while
+     * the rest of the Pill remains 100% click-through (FLAG_NOT_TOUCHABLE).
+     */
+    private void syncGhostControlsProxy() {
+        if (windowManager == null || overlayView == null || lp == null || prefs == null) {
+            removeGhostControlsProxy();
+            return;
+        }
+        boolean wantProxy = isGhostMode
+                && overlayView.getVisibility() == View.VISIBLE
+                && overlayView.getPillControlsBoundsPx(tmpGhostBounds);
+        if (!wantProxy) {
+            removeGhostControlsProxy();
+            return;
+        }
+
+        if (ghostControlsView == null) {
+            ghostControlsView = new View(this);
+            ghostControlsView.setOnTouchListener((v, ev) -> {
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                    boolean isPlayHalf = ev.getX() < (v.getWidth() * 0.5f);
+                    if (isPlayHalf) {
+                        boolean nextPlay = !latestMedia.playing;
+                        MediaListenerService.playPause();
+                        if (overlayView != null) {
+                            overlayView.showToast(nextPlay ? "Play" : "Pausa");
+                        }
+                    } else {
+                        MediaListenerService.next();
+                        if (overlayView != null) {
+                            overlayView.showToast("Siguiente");
+                        }
+                    }
+                }
+                return true;
+            });
+            ghostLp = new WindowManager.LayoutParams(
+                    tmpGhostBounds.width(),
+                    tmpGhostBounds.height(),
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+            );
+            ghostLp.gravity = Gravity.TOP | Gravity.START;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ghostLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+        }
+
+        ghostLp.x = lp.x + tmpGhostBounds.left;
+        ghostLp.y = lp.y + tmpGhostBounds.top;
+        ghostLp.width = Math.max(1, tmpGhostBounds.width());
+        ghostLp.height = Math.max(1, tmpGhostBounds.height());
+
+        try {
+            if (!ghostControlsAttached) {
+                windowManager.addView(ghostControlsView, ghostLp);
+                ghostControlsAttached = true;
+            } else {
+                windowManager.updateViewLayout(ghostControlsView, ghostLp);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void removeGhostControlsProxy() {
+        if (ghostControlsAttached && ghostControlsView != null && windowManager != null) {
+            try {
+                windowManager.removeView(ghostControlsView);
+            } catch (Exception ignored) {}
+            ghostControlsAttached = false;
+        }
+    }
+
+    @Override
+    public void onOpenAppSettings() {
+        try {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(intent);
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -229,6 +359,7 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
         if (overlayView.getVisibility() != target) {
             overlayView.setVisibility(target);
         }
+        syncGhostControlsProxy();
     }
 
     private void applyInitialPosition() {
@@ -340,5 +471,6 @@ public class OverlayService extends Service implements LiquidGlassOverlayView.Ho
                 windowManager.updateViewLayout(overlayView, lp);
             } catch (Exception ignored) {}
         }
+        syncGhostControlsProxy();
     }
 }

@@ -15,6 +15,9 @@ public class MediaState {
     public final Bitmap artwork;
     public final int accent1;
     public final int accent2;
+    public final String packageName;
+    public final String playerLabel;
+    public final float playbackSpeed;
 
     public MediaState(
             boolean connected,
@@ -29,6 +32,26 @@ public class MediaState {
             int accent1,
             int accent2
     ) {
+        this(connected, title, artist, playing, positionMs, durationMs, syncTimeMs,
+                trackKey, artwork, accent1, accent2, "", "", 1.0f);
+    }
+
+    public MediaState(
+            boolean connected,
+            String title,
+            String artist,
+            boolean playing,
+            long positionMs,
+            long durationMs,
+            long syncTimeMs,
+            String trackKey,
+            Bitmap artwork,
+            int accent1,
+            int accent2,
+            String packageName,
+            String playerLabel,
+            float playbackSpeed
+    ) {
         this.connected = connected;
         this.title = title != null ? title : "";
         this.artist = artist != null ? artist : "";
@@ -40,6 +63,9 @@ public class MediaState {
         this.artwork = artwork;
         this.accent1 = accent1;
         this.accent2 = accent2;
+        this.packageName = packageName != null ? packageName : "";
+        this.playerLabel = playerLabel != null ? playerLabel : "";
+        this.playbackSpeed = playbackSpeed > 0.05f ? playbackSpeed : 1.0f;
     }
 
     public static MediaState idle() {
@@ -54,7 +80,10 @@ public class MediaState {
                 "",
                 null,
                 ColorExtractor.DEFAULT_ACCENT1,
-                ColorExtractor.DEFAULT_ACCENT2
+                ColorExtractor.DEFAULT_ACCENT2,
+                "",
+                "",
+                1.0f
         );
     }
 
@@ -63,7 +92,7 @@ public class MediaState {
         if (connected && playing) {
             long elapsed = SystemClock.elapsedRealtime() - syncTimeMs;
             if (elapsed > 0L) {
-                pos += elapsed;
+                pos += Math.round(elapsed * playbackSpeed);
             }
         }
         if (durationMs > 0L) {

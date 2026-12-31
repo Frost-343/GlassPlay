@@ -1,18 +1,13 @@
 package com.frost343.spotifyglass;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RadialGradient;
-import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -31,6 +26,13 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.frost343.spotifyglass.ui.AuroraBackdropView;
+import com.frost343.spotifyglass.ui.HubUiKit;
+import com.frost343.spotifyglass.ui.HubUiKit.SwitchBadge;
+import com.frost343.spotifyglass.ui.PillPreviewView;
+
+import java.util.List;
+
 /**
  * Liquid Glass Control Hub for GlassPlay Mobile / Gaming Edition.
  * Zero external dependencies; compatible with minSdk 26 / javac --release 11.
@@ -41,7 +43,9 @@ public class MainActivity extends Activity {
     private static final int TAB_SYSTEM = 2;
 
     private AppPrefs prefs;
+    private HubUiKit ui;
     private int currentTab = TAB_CONTROL;
+    private boolean pendingMediaPermReturn = false;
 
     // Backdrop & live preview
     private AuroraBackdropView backdropView;
@@ -53,6 +57,7 @@ public class MainActivity extends Activity {
     private TextView ghostBtn;
     private LinearLayout quickActionsRow;
     private TextView centerBtn;
+    private TextView closeWinBtn;
 
     // Segmented tabs (Themes & System built lazily on first open to cut idle RAM/views)
     private FrameLayout tabHost;
@@ -63,15 +68,19 @@ public class MainActivity extends Activity {
     private LinearLayout permsReadyBanner;
     private LinearLayout permsAlertCard;
     private LinearLayout permsAlertRows;
-    private LinearLayout[] sizeCards = new LinearLayout[3];
-    private TextView[] sizeTitles = new TextView[3];
-    private TextView[] sizeSubs = new TextView[3];
+    private LinearLayout[] sizeCards = new LinearLayout[4];
+    private TextView[] sizeTitles = new TextView[4];
+    private TextView[] sizeSubs = new TextView[4];
+    private SwitchBadge pillControlsSwitch;
+    private LinearLayout[] tintCards = new LinearLayout[4];
+    private TextView[] tintTitles = new TextView[4];
     private TextView opacityValueBadge;
     private SeekBar opacitySeek;
     private SwitchBadge edgeSwitch;
-    private SwitchBadge tintSwitch;
     private SwitchBadge lockSwitch;
     private SwitchBadge autoHideSwitch;
+    private SwitchBadge onlyMusicSwitch;
+    private TextView cardSizeBadge;
     private LinearLayout[] fpsCards = new LinearLayout[3];
     private TextView[] fpsTitles = new TextView[3];
     private TextView[] fpsSubs = new TextView[3];
@@ -85,36 +94,58 @@ public class MainActivity extends Activity {
     private TextView mediaBadge;
     private TextView batteryBadge;
 
-    private static final class SwitchBadge {
-        final FrameLayout track;
-        final View thumb;
-        SwitchBadge(FrameLayout track, View thumb) {
-            this.track = track;
-            this.thumb = thumb;
-        }
-    }
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new AppPrefs(this);
+        ui = new HubUiKit(this);
         setupEdgeToEdge();
         buildUi();
         if (getIntent() != null && getIntent().getBooleanExtra("auto_start", false)
-                && Settings.canDrawOverlays(this) && !OverlayService.isRunning) {
-            startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_START));
-            moveTaskToBack(true);
+                && Settings.canDrawOverlays(this)) {
+            if (!OverlayService.isRunning) {
+                startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_START));
+            }
+            closeWindowKeepWidget();
+            return;
         }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        setTaskExcludedFromRecents(false);
         prefs.reload();
-        if (backdropView != null) {
-            backdropView.invalidate();
+        if (opacitySeek != null) {
+            opacitySeek.setProgress(Math.max(0, Math.min(85, Math.round(prefs.opacity * 100f) - 10)));
         }
+        refreshThemeVisuals();
         refreshStatus();
+        if (pendingMediaPermReturn) {
+            pendingMediaPermReturn = false;
+            if (Build.VERSION.SDK_INT >= 33 && !isNotificationListenerEnabled()) {
+                showRestrictedSettingsDialog();
+            }
+        }
+    }
+
+    private void openMediaAccessSettings() {
+        pendingMediaPermReturn = true;
+        OemCompat.openNotificationListenerSettings(this);
+    }
+
+    private void showRestrictedSettingsDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("¿Salió bloqueado (Ajuste restringido)?")
+                .setMessage("En Android 13+ (especialmente Tecno HiOS, Honor MagicOS y MIUI), "
+                        + "las apps instaladas por APK requieren desbloquear «Ajustes restringidos»:\n\n"
+                        + "1. Toca «Abrir Info de la app» abajo.\n"
+                        + "2. Toca el menú ⋮ (arriba a la derecha) → «Permitir ajustes restringidos».\n"
+                        + "3. Regresa aquí y toca «Acceso multimedia» otra vez.")
+                .setPositiveButton("Abrir Info de la app", (d, w) -> OemCompat.openAppDetails(this))
+                .setNeutralButton("Reintentar", (d, w) -> openMediaAccessSettings())
+                .setNegativeButton("Cerrar", null)
+                .show();
     }
 
     @Override
@@ -123,6 +154,43 @@ public class MainActivity extends Activity {
         if (backdropView != null) {
             backdropView.releaseShaders();
         }
+        if (OverlayService.isRunning && !pendingMediaPermReturn) {
+            setTaskExcludedFromRecents(true);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (OverlayService.isRunning) {
+            closeWindowKeepWidget();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void closeWindowKeepWidget() {
+        if (prefs != null) {
+            prefs.widgetWanted = true;
+            prefs.save();
+        }
+        setTaskExcludedFromRecents(true);
+        finishAndRemoveTask();
+    }
+
+    private void setTaskExcludedFromRecents(boolean exclude) {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return;
+            List<ActivityManager.AppTask> tasks = am.getAppTasks();
+            if (tasks != null) {
+                for (ActivityManager.AppTask task : tasks) {
+                    if (task != null) {
+                        task.setExcludeFromRecents(exclude);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -150,6 +218,14 @@ public class MainActivity extends Activity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private String appVersionName() {
+        try {
+            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (vn != null && !vn.isEmpty()) return vn;
+        } catch (Throwable ignored) {}
+        return "1.7.3";
     }
 
     private int getStatusBarTopPad() {
@@ -198,7 +274,7 @@ public class MainActivity extends Activity {
 
         // Footer watermark
         TextView wm = new TextView(this);
-        wm.setText("Frost_343 · GlassPlay v1.1.0");
+        wm.setText("Frost_343 · GlassPlay v" + appVersionName());
         wm.setTextSize(10.5f);
         wm.setGravity(Gravity.CENTER);
         wm.setTextColor(Color.argb(105, 220, 232, 245));
@@ -243,7 +319,7 @@ public class MainActivity extends Activity {
         titleCol.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("v1.1.0 · Control Flotante");
+        sub.setText("v" + appVersionName() + " · Control Flotante");
         sub.setTextSize(11.5f);
         sub.setTextColor(Color.argb(165, 214, 228, 245));
         sub.setSingleLine(true);
@@ -275,7 +351,7 @@ public class MainActivity extends Activity {
         stageBg.setStroke(dp(1f), Color.argb(34, 255, 255, 255));
         stage.setBackground(stageBg);
 
-        previewView = new PillPreviewView(this);
+        previewView = new PillPreviewView(this, prefs);
         stage.addView(previewView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, dp(64f)));
 
@@ -297,7 +373,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48f));
         card.addView(toggleBtn, ctaLp);
 
-        // Quick actions row (Ghost Mode + Centrar arriba)
+        // Quick actions row (Ghost Mode + Centrar + Solo widget)
         quickActionsRow = new LinearLayout(this);
         quickActionsRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
@@ -306,11 +382,11 @@ public class MainActivity extends Activity {
 
         ghostBtn = new TextView(this);
         ghostBtn.setGravity(Gravity.CENTER);
-        ghostBtn.setTextSize(12.5f);
+        ghostBtn.setTextSize(12f);
         ghostBtn.setTypeface(Typeface.DEFAULT_BOLD);
         ghostBtn.setSingleLine(true);
         ghostBtn.setEllipsize(TextUtils.TruncateAt.END);
-        ghostBtn.setPadding(dp(12f), 0, dp(12f), 0);
+        ghostBtn.setPadding(dp(8f), 0, dp(8f), 0);
         ghostBtn.setOnClickListener(v -> {
             if (OverlayService.isRunning) {
                 startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_TOGGLE_GHOST));
@@ -318,18 +394,18 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams ghostLp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.MATCH_PARENT, 1.25f);
-        ghostLp.rightMargin = dp(8f);
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1.05f);
+        ghostLp.rightMargin = dp(7f);
         quickActionsRow.addView(ghostBtn, ghostLp);
 
         centerBtn = new TextView(this);
         centerBtn.setText("Centrar");
         centerBtn.setGravity(Gravity.CENTER);
-        centerBtn.setTextSize(12.5f);
+        centerBtn.setTextSize(12f);
         centerBtn.setTypeface(Typeface.DEFAULT_BOLD);
         centerBtn.setSingleLine(true);
         centerBtn.setEllipsize(TextUtils.TruncateAt.END);
-        centerBtn.setPadding(dp(12f), 0, dp(12f), 0);
+        centerBtn.setPadding(dp(8f), 0, dp(8f), 0);
         centerBtn.setOnClickListener(v -> {
             if (OverlayService.isRunning) {
                 startService(new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_CENTER));
@@ -343,7 +419,25 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 0.85f);
+        centerLp.rightMargin = dp(7f);
         quickActionsRow.addView(centerBtn, centerLp);
+
+        closeWinBtn = new TextView(this);
+        closeWinBtn.setText("Solo widget");
+        closeWinBtn.setGravity(Gravity.CENTER);
+        closeWinBtn.setTextSize(12f);
+        closeWinBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        closeWinBtn.setSingleLine(true);
+        closeWinBtn.setEllipsize(TextUtils.TruncateAt.END);
+        closeWinBtn.setPadding(dp(8f), 0, dp(8f), 0);
+        closeWinBtn.setOnClickListener(v -> {
+            if (OverlayService.isRunning) {
+                closeWindowKeepWidget();
+            }
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1.05f);
+        quickActionsRow.addView(closeWinBtn, closeLp);
 
         card.addView(quickActionsRow, rowLp);
 
@@ -360,7 +454,7 @@ public class MainActivity extends Activity {
         bg.setStroke(dp(1f), Color.argb(42, 255, 255, 255));
         bar.setBackground(bg);
 
-        String[] names = new String[]{"Control", "Temas", "Sistema"};
+        String[] names = new String[]{"Ajustes", "Temas", "Sistema"};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             TextView tv = new TextView(this);
@@ -467,20 +561,20 @@ public class MainActivity extends Activity {
         permsAlertCard.addView(permsAlertRows);
         page.addView(permsAlertCard, cardLp(11f));
 
-        // Pill Size Selector Card
+        // Pill Size Selector Card (4 sizes: Nano, Mini, Normal, Grande + inline controls toggle)
         LinearLayout sizeCard = makeGlassCard(18f, Color.argb(26, 255, 255, 255), Color.argb(52, 255, 255, 255));
-        sizeCard.addView(sectionTitle("Tamaño de la Pill"));
+        sizeCard.addView(sectionTitle("Tamaño y controles de la Pill"));
 
         LinearLayout sizeRow = new LinearLayout(this);
         sizeRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] titles = new String[]{"Nano", "Mini", "Normal"};
-        String[] subs = new String[]{"108×24", "126×28", "154×32"};
-        for (int i = 0; i < 3; i++) {
+        String[] titles = new String[]{"Nano", "Mini", "Normal", "Grande"};
+        String[] subs = new String[]{"108×24", "126×28", "154×32", "192×32"};
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
             tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(6f), dp(10f), dp(6f), dp(10f));
+            tile.setPadding(dp(4f), dp(9f), dp(4f), dp(9f));
             tile.setOnClickListener(v -> {
                 prefs.pillSize = idx;
                 prefs.save();
@@ -491,7 +585,7 @@ public class MainActivity extends Activity {
 
             TextView t = new TextView(this);
             t.setText(titles[i]);
-            t.setTextSize(13f);
+            t.setTextSize(12.2f);
             t.setTypeface(Typeface.DEFAULT_BOLD);
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
@@ -499,7 +593,7 @@ public class MainActivity extends Activity {
 
             TextView s = new TextView(this);
             s.setText(subs[i]);
-            s.setTextSize(10.5f);
+            s.setTextSize(9.8f);
             s.setGravity(Gravity.CENTER);
             s.setSingleLine(true);
             s.setPadding(0, dp(2f), 0, 0);
@@ -507,7 +601,7 @@ public class MainActivity extends Activity {
 
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) tlp.rightMargin = dp(8f);
+            if (i < 3) tlp.rightMargin = dp(6f);
             sizeRow.addView(tile, tlp);
 
             sizeCards[i] = tile;
@@ -515,6 +609,19 @@ public class MainActivity extends Activity {
             sizeSubs[i] = s;
         }
         sizeCard.addView(sizeRow);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1f));
+        hlp.topMargin = dp(10f);
+        View pillDiv = hairline();
+        sizeCard.addView(pillDiv, hlp);
+        pillControlsSwitch = addSwitchRow(sizeCard, "Botones en la Pill",
+                "Play/Pausa y Siguiente directos (clickeables incluso en modo Fantasma)", () -> {
+                    prefs.pillControls = !prefs.pillControls;
+                    prefs.save();
+                    styleSwitches();
+                    previewView.invalidate();
+                    notifyServicePrefs();
+                });
         page.addView(sizeCard, cardLp(11f));
 
         // FPS Mode Card (3-tile selector: Eco / Equilibrado / Alto)
@@ -629,13 +736,55 @@ public class MainActivity extends Activity {
                 });
 
         glassCard.addView(hairline());
-        tintSwitch = addSwitchRow(glassCard, "Tinte de carátula",
-                "Adapta los acentos al color del álbum", () -> {
-                    prefs.adaptiveTint = !prefs.adaptiveTint;
-                    prefs.save();
-                    styleSwitches();
-                    notifyServicePrefs();
-                });
+        TextView tintHdr = new TextView(this);
+        tintHdr.setText("Tinte de carátula");
+        tintHdr.setTextSize(13f);
+        tintHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        tintHdr.setTextColor(Color.WHITE);
+        tintHdr.setPadding(0, dp(10f), 0, dp(2f));
+        glassCard.addView(tintHdr);
+
+        TextView tintDesc = new TextView(this);
+        tintDesc.setText("Adapta todo el tema al color del álbum");
+        tintDesc.setTextSize(11f);
+        tintDesc.setTextColor(Color.argb(165, 214, 228, 245));
+        tintDesc.setPadding(0, 0, 0, dp(8f));
+        glassCard.addView(tintDesc);
+
+        LinearLayout tintRow = new LinearLayout(this);
+        tintRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] tintLabels = new String[]{"OFF", "Sutil", "Medio", "Vivo"};
+        for (int i = 0; i < 4; i++) {
+            final int lvl = i;
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(4f), dp(8f), dp(4f), dp(8f));
+            tile.setOnClickListener(v -> {
+                prefs.tintLevel = lvl;
+                prefs.save();
+                styleTintCards();
+                notifyServicePrefs();
+            });
+            TextView t = new TextView(this);
+            t.setText(tintLabels[i]);
+            t.setTextSize(12f);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            tile.addView(t);
+
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 3) tlp.rightMargin = dp(6f);
+            tintRow.addView(tile, tlp);
+            tintCards[i] = tile;
+            tintTitles[i] = t;
+        }
+        LinearLayout.LayoutParams tintRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tintRowLp.bottomMargin = dp(8f);
+        glassCard.addView(tintRow, tintRowLp);
 
         glassCard.addView(hairline());
         lockSwitch = addSwitchRow(glassCard, "Fijar posición",
@@ -655,8 +804,35 @@ public class MainActivity extends Activity {
                     notifyServicePrefs();
                 });
 
+        glassCard.addView(hairline());
+        onlyMusicSwitch = addSwitchRow(glassCard, "Solo apps de música",
+                "Ignora navegadores/video (compatible con Lark Player, Spotify y más)", () -> {
+                    prefs.onlyMusicPlayers = !prefs.onlyMusicPlayers;
+                    prefs.save();
+                    styleSwitches();
+                    MediaListenerService.reloadPrefs(this);
+                    notifyServicePrefs();
+                });
+
+        glassCard.addView(hairline());
+        cardSizeBadge = addActionRow(glassCard, "Tamaño de la Card",
+                "Arrastra la esquina inferior derecha de la Card o toca para restablecer", v -> {
+                    prefs.cardWidthDp = AppPrefs.DEFAULT_CARD_W_DP;
+                    prefs.cardHeightDp = AppPrefs.DEFAULT_CARD_H_DP;
+                    prefs.save();
+                    updateCardSizeBadge();
+                    notifyServicePrefs();
+                    Toast.makeText(this, "Tamaño de Card restablecido", Toast.LENGTH_SHORT).show();
+                });
+        updateCardSizeBadge();
+
         page.addView(glassCard, cardLp(4f));
         return page;
+    }
+
+    private void updateCardSizeBadge() {
+        if (cardSizeBadge == null) return;
+        styleNeutralBadge(cardSizeBadge, Math.round(prefs.cardWidthDp) + "×" + Math.round(prefs.cardHeightDp));
     }
 
     // -------------------------------------------------------------------------
@@ -785,8 +961,15 @@ public class MainActivity extends Activity {
         permCard.addView(hairline());
 
         mediaBadge = addActionRow(permCard, "Acceso multimedia",
-                "Lee canción y controles sin API key", v -> OemCompat.openNotificationListenerSettings(this));
+                "Compatible con Spotify, Lark Player y reproductores de terceros", v -> openMediaAccessSettings());
         permCard.addView(hairline());
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            TextView restrictedBadge = addActionRow(permCard, "Desbloquear ajustes restringidos",
+                    "Si sale gris: Info → menú ⋮ → Permitir (Android 13+)", v -> OemCompat.openAppDetails(this));
+            styleNeutralBadge(restrictedBadge, "Info app");
+            permCard.addView(hairline());
+        }
 
         TextView sysNotifBadge = addActionRow(permCard, "Aviso \"sobre otras apps\"",
                 "Opcional: oculta la notificación de Android", v -> OemCompat.openSystemOverlayNotifSettings(this));
@@ -798,7 +981,7 @@ public class MainActivity extends Activity {
         oemCard.addView(sectionTitle("Compatibilidad · " + OemCompat.getDeviceSummary()));
 
         TextView brandPill = new TextView(this);
-        brandPill.setText("Perfil: " + OemCompat.getBrandFamilyName());
+        brandPill.setText("Perfil: " + OemCompat.getBrandFamilyName(this));
         brandPill.setTextSize(11f);
         brandPill.setTypeface(Typeface.DEFAULT_BOLD);
         brandPill.setTextColor(Color.rgb(122, 245, 182));
@@ -817,13 +1000,13 @@ public class MainActivity extends Activity {
                 "Evita cierres al jugar en 2.º plano", v -> OemCompat.openBatterySettings(this));
         oemCard.addView(hairline());
 
-        TextView oemPermBadge = addActionRow(oemCard, OemCompat.getOemSettingsTitle(),
-                OemCompat.getOemSettingsSubtitle(), v -> OemCompat.openOemAutoStartOrPerms(this));
+        TextView oemPermBadge = addActionRow(oemCard, OemCompat.getOemSettingsTitle(this),
+                OemCompat.getOemSettingsSubtitle(this), v -> OemCompat.openOemAutoStartOrPerms(this));
         styleNeutralBadge(oemPermBadge, "Abrir");
 
         // Clean inset tip callout
         TextView oemTip = new TextView(this);
-        oemTip.setText(OemCompat.getBrandTip());
+        oemTip.setText(OemCompat.getBrandTip(this));
         oemTip.setTextSize(11.5f);
         oemTip.setLineSpacing(dp(2.5f), 1f);
         oemTip.setTextColor(Color.argb(198, 222, 234, 248));
@@ -852,203 +1035,46 @@ public class MainActivity extends Activity {
     }
 
     private void addTipBullet(LinearLayout parent, String head, String body) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0, dp(4f), 0, dp(5f));
-        TextView h = new TextView(this);
-        h.setText("•  " + head);
-        h.setTextSize(12f);
-        h.setTypeface(Typeface.DEFAULT_BOLD);
-        h.setTextColor(Color.WHITE);
-        row.addView(h);
-
-        TextView b = new TextView(this);
-        b.setText(body);
-        b.setTextSize(11.3f);
-        b.setTextColor(Color.argb(170, 214, 228, 245));
-        b.setPadding(dp(14f), dp(1f), 0, 0);
-        row.addView(b);
-        parent.addView(row);
+        ui.addTipBullet(parent, head, body);
     }
 
     // -------------------------------------------------------------------------
-    // UI Helpers
+    // UI Helpers (delegated to HubUiKit)
     // -------------------------------------------------------------------------
     private LinearLayout makeGlassCard(float radiusDp, int fillColor, int strokeColor) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14f), dp(13f), dp(14f), dp(13f));
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(fillColor);
-        gd.setCornerRadius(dp(radiusDp));
-        gd.setStroke(dp(1f), strokeColor);
-        card.setBackground(gd);
-        return card;
+        return ui.makeGlassCard(radiusDp, fillColor, strokeColor);
     }
 
     private LinearLayout.LayoutParams cardLp(float bottomMarginDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(bottomMarginDp);
-        return lp;
+        return ui.cardLp(bottomMarginDp);
     }
 
     private TextView sectionTitle(String text) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(13f);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setTextColor(Color.WHITE);
-        tv.setSingleLine(true);
-        tv.setEllipsize(TextUtils.TruncateAt.END);
-        tv.setPadding(0, 0, 0, dp(9f));
-        return tv;
+        return ui.sectionTitle(text);
     }
 
     private View hairline() {
-        View line = new View(this);
-        line.setBackgroundColor(Color.argb(26, 255, 255, 255));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.75f)));
-        lp.topMargin = dp(4f);
-        lp.bottomMargin = dp(4f);
-        line.setLayoutParams(lp);
-        return line;
+        return ui.hairline();
     }
 
     private TextView addActionRow(LinearLayout parent, String title, String desc, View.OnClickListener click) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(5f), 0, dp(5f));
-        row.setOnClickListener(click);
-
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        clp.rightMargin = dp(10f);
-
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(12.8f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.WHITE);
-        t.setMaxLines(2);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        textCol.addView(t);
-
-        TextView d = new TextView(this);
-        d.setText(desc);
-        d.setTextSize(11f);
-        d.setTextColor(Color.argb(165, 214, 228, 245));
-        d.setMaxLines(2);
-        d.setEllipsize(TextUtils.TruncateAt.END);
-        textCol.addView(d);
-        row.addView(textCol, clp);
-
-        TextView badge = new TextView(this);
-        badge.setTextSize(11f);
-        badge.setTypeface(Typeface.DEFAULT_BOLD);
-        badge.setPadding(dp(11f), dp(5f), dp(11f), dp(5f));
-        badge.setSingleLine(true);
-        row.addView(badge);
-
-        parent.addView(row);
-        return badge;
+        return ui.addActionRow(parent, title, desc, click);
     }
 
     private SwitchBadge addSwitchRow(LinearLayout parent, String title, String desc, Runnable onToggle) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(6f), 0, dp(6f));
-        row.setOnClickListener(v -> onToggle.run());
-
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        clp.rightMargin = dp(10f);
-
-        TextView t = new TextView(this);
-        t.setText(title);
-        t.setTextSize(12.8f);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.WHITE);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        textCol.addView(t);
-
-        TextView d = new TextView(this);
-        d.setText(desc);
-        d.setTextSize(10.8f);
-        d.setTextColor(Color.argb(162, 214, 228, 245));
-        d.setMaxLines(2);
-        d.setEllipsize(TextUtils.TruncateAt.END);
-        textCol.addView(d);
-        row.addView(textCol, clp);
-
-        FrameLayout track = new FrameLayout(this);
-        FrameLayout.LayoutParams trkLp = new FrameLayout.LayoutParams(dp(44f), dp(24f));
-        View thumb = new View(this);
-        FrameLayout.LayoutParams thmLp = new FrameLayout.LayoutParams(dp(18f), dp(18f));
-        thmLp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
-        thmLp.leftMargin = dp(3f);
-        track.addView(thumb, thmLp);
-        row.addView(track, new LinearLayout.LayoutParams(trkLp.width, trkLp.height));
-
-        parent.addView(row);
-        return new SwitchBadge(track, thumb);
+        return ui.addSwitchRow(parent, title, desc, onToggle);
     }
 
     private void styleSwitch(SwitchBadge sw, boolean on, int accent) {
-        GradientDrawable tBg = new GradientDrawable();
-        tBg.setCornerRadius(dp(12f));
-        if (on) {
-            tBg.setColor(withAlpha(accent, 0.72f));
-            tBg.setStroke(dp(1f), withAlpha(accent, 0.95f));
-        } else {
-            tBg.setColor(Color.argb(42, 255, 255, 255));
-            tBg.setStroke(dp(1f), Color.argb(66, 255, 255, 255));
-        }
-        sw.track.setBackground(tBg);
-
-        GradientDrawable thBg = new GradientDrawable();
-        thBg.setShape(GradientDrawable.OVAL);
-        thBg.setColor(on ? Color.WHITE : Color.argb(215, 220, 228, 238));
-        sw.thumb.setBackground(thBg);
-
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sw.thumb.getLayoutParams();
-        lp.leftMargin = on ? dp(23f) : dp(3f);
-        sw.thumb.setLayoutParams(lp);
+        ui.styleSwitch(sw, on, accent);
     }
 
     private void styleNeutralBadge(TextView tv, String label) {
-        tv.setText(label);
-        GradientDrawable sbg = new GradientDrawable();
-        sbg.setCornerRadius(dp(10f));
-        sbg.setColor(Color.argb(38, 255, 255, 255));
-        sbg.setStroke(dp(1f), Color.argb(82, 255, 255, 255));
-        tv.setBackground(sbg);
-        tv.setTextColor(Color.argb(232, 238, 246, 255));
+        ui.styleNeutralBadge(tv, label);
     }
 
     private void styleBadge(TextView tv, boolean ok) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(dp(10f));
-        if (ok) {
-            tv.setText("✓ Listo");
-            tv.setTextColor(Color.rgb(112, 248, 168));
-            gd.setColor(Color.argb(42, 34, 215, 118));
-            gd.setStroke(dp(1f), Color.argb(130, 56, 235, 148));
-        } else {
-            tv.setText("Activar");
-            tv.setTextColor(Color.WHITE);
-            gd.setColor(Color.argb(60, 255, 255, 255));
-            gd.setStroke(dp(1f), Color.argb(115, 255, 255, 255));
-        }
-        tv.setBackground(gd);
+        ui.styleBadge(tv, ok);
     }
 
     // -------------------------------------------------------------------------
@@ -1068,7 +1094,7 @@ public class MainActivity extends Activity {
         }
         if (!isNotificationListenerEnabled()) {
             Toast.makeText(this, "Activa 'Acceso multimedia' para controlar la música", Toast.LENGTH_SHORT).show();
-            OemCompat.openNotificationListenerSettings(this);
+            openMediaAccessSettings();
             return;
         }
 
@@ -1090,10 +1116,12 @@ public class MainActivity extends Activity {
         previewView.invalidate();
         styleTabButtons();
         styleSizeCards();
+        styleTintCards();
         styleFpsCards();
         styleSwitches();
         styleThemeCards();
         styleOpacityAccent(th);
+        updateCardSizeBadge();
     }
 
     private void styleOpacityAccent(AppTheme th) {
@@ -1115,7 +1143,7 @@ public class MainActivity extends Activity {
 
     private void styleSizeCards() {
         AppTheme th = AppTheme.of(prefs.themeId);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             boolean sel = (prefs.pillSize == i);
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(13f));
@@ -1131,6 +1159,26 @@ public class MainActivity extends Activity {
                 sizeSubs[i].setTextColor(Color.argb(145, 200, 214, 232));
             }
             sizeCards[i].setBackground(gd);
+        }
+    }
+
+    private void styleTintCards() {
+        AppTheme th = AppTheme.of(prefs.themeId);
+        for (int i = 0; i < 4; i++) {
+            if (tintCards[i] == null) continue;
+            boolean sel = (prefs.tintLevel == i);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setCornerRadius(dp(12f));
+            if (sel) {
+                gd.setColor(withAlpha(th.accent1, 0.26f));
+                gd.setStroke(dp(1.4f), withAlpha(th.accent1, 0.92f));
+                tintTitles[i].setTextColor(Color.WHITE);
+            } else {
+                gd.setColor(Color.argb(22, 255, 255, 255));
+                gd.setStroke(dp(1f), Color.argb(46, 255, 255, 255));
+                tintTitles[i].setTextColor(Color.argb(210, 232, 240, 250));
+            }
+            tintCards[i].setBackground(gd);
         }
     }
 
@@ -1157,10 +1205,11 @@ public class MainActivity extends Activity {
 
     private void styleSwitches() {
         int ac = AppTheme.of(prefs.themeId).accent1;
+        styleSwitch(pillControlsSwitch, prefs.pillControls, ac);
         styleSwitch(edgeSwitch, prefs.edgeSnapEnabled, ac);
-        styleSwitch(tintSwitch, prefs.adaptiveTint, ac);
         styleSwitch(lockSwitch, prefs.lockPosition, ac);
         styleSwitch(autoHideSwitch, prefs.autoHideIdle, ac);
+        styleSwitch(onlyMusicSwitch, prefs.onlyMusicPlayers, ac);
     }
 
     private void styleThemeCards() {
@@ -1213,8 +1262,14 @@ public class MainActivity extends Activity {
             }
             if (!hasMedia) {
                 TextView b = addActionRow(permsAlertRows, "Acceso multimedia",
-                        "Necesario para leer música y controles", v -> OemCompat.openNotificationListenerSettings(this));
+                        "Necesario para leer música y controles", v -> openMediaAccessSettings());
                 styleBadge(b, false);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    permsAlertRows.addView(hairline());
+                    TextView r = addActionRow(permsAlertRows, "Desbloquear ajustes restringidos",
+                            "Android 13+/HiOS: Info → menú ⋮ → Permitir", v -> OemCompat.openAppDetails(this));
+                    styleNeutralBadge(r, "Info app");
+                }
             }
         }
 
@@ -1268,18 +1323,18 @@ public class MainActivity extends Activity {
         }
         toggleBtn.setBackground(cta);
 
-        // Quick actions row (Ghost Mode + Centrar)
+        // Quick actions row (Ghost Mode + Centrar + Solo widget)
         if (OverlayService.isRunning) {
             quickActionsRow.setVisibility(View.VISIBLE);
             GradientDrawable gbg = new GradientDrawable();
             gbg.setCornerRadius(dp(13f));
             if (OverlayService.isGhostMode) {
-                ghostBtn.setText("Salir Fantasma");
+                ghostBtn.setText("Salir Fant.");
                 ghostBtn.setTextColor(Color.rgb(255, 224, 130));
                 gbg.setColor(Color.argb(58, 251, 191, 36));
                 gbg.setStroke(dp(1f), Color.argb(165, 251, 191, 36));
             } else {
-                ghostBtn.setText("Modo Fantasma");
+                ghostBtn.setText("Fantasma");
                 ghostBtn.setTextColor(Color.argb(220, 232, 242, 252));
                 gbg.setColor(Color.argb(24, 255, 255, 255));
                 gbg.setStroke(dp(1f), Color.argb(66, 255, 255, 255));
@@ -1293,6 +1348,13 @@ public class MainActivity extends Activity {
             cbg.setStroke(dp(1f), withAlpha(ac, 0.72f));
             centerBtn.setTextColor(Color.WHITE);
             centerBtn.setBackground(cbg);
+
+            GradientDrawable wbg = new GradientDrawable();
+            wbg.setCornerRadius(dp(13f));
+            wbg.setColor(Color.argb(34, 56, 189, 248));
+            wbg.setStroke(dp(1f), Color.argb(135, 125, 211, 252));
+            closeWinBtn.setTextColor(Color.rgb(224, 244, 255));
+            closeWinBtn.setBackground(wbg);
         } else {
             quickActionsRow.setVisibility(View.GONE);
         }
@@ -1313,212 +1375,6 @@ public class MainActivity extends Activity {
     }
 
     private static int withAlpha(int color, float alpha) {
-        int a = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
-        return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color));
-    }
-
-    // -------------------------------------------------------------------------
-    // Ambient Aurora Backdrop (zero animation loop / 0% idle CPU)
-    // -------------------------------------------------------------------------
-    private static final class AuroraBackdropView extends View {
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint orb1Paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint orb2Paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int accent1 = Color.rgb(34, 229, 168);
-        private int accent2 = Color.rgb(56, 189, 248);
-        private int lastW = -1;
-        private int lastH = -1;
-        private boolean dirty = true;
-
-        AuroraBackdropView(Context ctx) {
-            super(ctx);
-        }
-
-        void setTheme(AppTheme th) {
-            int next1 = th.isLight ? Color.rgb(56, 189, 248) : th.accent1;
-            int next2 = th.isLight ? Color.rgb(34, 229, 168) : th.accent2;
-            if (next1 != accent1 || next2 != accent2) {
-                accent1 = next1;
-                accent2 = next2;
-                dirty = true;
-                invalidate();
-            }
-        }
-
-        void releaseShaders() {
-            bgPaint.setShader(null);
-            orb1Paint.setShader(null);
-            orb2Paint.setShader(null);
-            dirty = true;
-        }
-
-        private void rebuildShaders(int w, int h) {
-            bgPaint.setShader(new LinearGradient(
-                    0f, 0f, w, h,
-                    new int[]{Color.rgb(7, 11, 18), Color.rgb(12, 18, 28), Color.rgb(6, 10, 16)},
-                    new float[]{0f, 0.52f, 1f},
-                    Shader.TileMode.CLAMP));
-
-            float r1 = Math.max(w, h) * 0.52f;
-            orb1Paint.setShader(new RadialGradient(
-                    w * 0.14f, h * 0.08f, r1,
-                    withAlpha(accent1, 0.24f),
-                    withAlpha(accent1, 0f),
-                    Shader.TileMode.CLAMP));
-
-            float r2 = Math.max(w, h) * 0.48f;
-            orb2Paint.setShader(new RadialGradient(
-                    w * 0.90f, h * 0.78f, r2,
-                    withAlpha(accent2, 0.20f),
-                    withAlpha(accent2, 0f),
-                    Shader.TileMode.CLAMP));
-
-            lastW = w;
-            lastH = h;
-            dirty = false;
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            if (dirty || w != lastW || h != lastH) {
-                rebuildShaders(w, h);
-            }
-            c.drawRect(0f, 0f, w, h, bgPaint);
-            c.drawRect(0f, 0f, w, h, orb1Paint);
-            c.drawRect(0f, 0f, w, h, orb2Paint);
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Live Miniature Pill Preview (reflects theme, pill size & opacity)
-    // -------------------------------------------------------------------------
-    private final class PillPreviewView extends View {
-        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final android.text.TextPaint text = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
-        private final Path tri = new Path();
-        private final RectF pillRect = new RectF();
-        private final RectF barRect = new RectF();
-        private Shader cachedTint;
-        private int tintThemeId = -1;
-        private float tintLeft = -1f;
-        private float tintW = -1f;
-
-        PillPreviewView(Context ctx) {
-            super(ctx);
-            stroke.setStyle(Paint.Style.STROKE);
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            int vw = getWidth();
-            int vh = getHeight();
-            if (vw <= 0 || vh <= 0) return;
-
-            AppTheme th = AppTheme.of(prefs.themeId);
-            float scale = 1.44f;
-            float pw = Math.min(vw - dp(24f), dp(prefs.pillWidthDp() * scale));
-            float ph = Math.min(vh - dp(14f), dp(prefs.pillHeightDp() * scale));
-            float left = (vw - pw) * 0.5f;
-            float top = (vh - ph) * 0.5f;
-            pillRect.set(left, top, left + pw, top + ph);
-
-            float rad = Math.min(ph * 0.5f, dp(th.pillRadiusDp * 1.25f));
-
-            // Pill base fill matching AppTheme opacity formula
-            float alpha = Math.max(th.baseAlphaMin, Math.min(th.baseAlphaMax,
-                    prefs.opacity * th.baseAlphaScale + th.baseAlphaBias));
-            fill.setShader(null);
-            fill.setColor(withAlpha(th.baseRgb, Math.max(0.28f, alpha)));
-            c.drawRoundRect(pillRect, rad, rad, fill);
-
-            // Subtle dual-accent inner tint sheen (cached)
-            if (cachedTint == null || tintThemeId != th.id
-                    || Math.abs(left - tintLeft) > 0.5f || Math.abs(pw - tintW) > 0.5f) {
-                tintThemeId = th.id;
-                tintLeft = left;
-                tintW = pw;
-                cachedTint = new LinearGradient(
-                        left, top, left + pw, top + ph,
-                        withAlpha(th.accent1, th.isLight ? 0.14f : 0.16f),
-                        withAlpha(th.accent2, th.isLight ? 0.10f : 0.12f),
-                        Shader.TileMode.CLAMP);
-            }
-            fill.setShader(cachedTint);
-            c.drawRoundRect(pillRect, rad, rad, fill);
-            fill.setShader(null);
-
-            // Crisp Liquid Glass rim border
-            stroke.setStrokeWidth(dp(1.25f));
-            stroke.setColor(withAlpha(th.rimMidHi, 0.72f));
-            c.drawRoundRect(pillRect, rad, rad, stroke);
-
-            // Miniature GlassPlay artwork emblem on left
-            float artD = ph - dp(10f);
-            float artCx = left + dp(5f) + artD * 0.5f;
-            float artCy = top + ph * 0.5f;
-            fill.setColor(th.isLight ? Color.argb(60, 0, 0, 0) : Color.argb(38, 255, 255, 255));
-            c.drawCircle(artCx, artCy, artD * 0.5f, fill);
-            stroke.setStrokeWidth(dp(1.1f));
-            stroke.setColor(withAlpha(th.accent2, 0.85f));
-            c.drawCircle(artCx, artCy, artD * 0.34f, stroke);
-
-            float tw = artD * 0.15f;
-            float tht = artD * 0.18f;
-            float ox = artD * 0.03f;
-            tri.reset();
-            tri.moveTo(artCx - tw * 0.7f + ox, artCy - tht);
-            tri.lineTo(artCx + tw * 1.15f + ox, artCy);
-            tri.lineTo(artCx - tw * 0.7f + ox, artCy + tht);
-            tri.close();
-            fill.setColor(withAlpha(th.accent1, 0.98f));
-            c.drawPath(tri, fill);
-
-            // Equalizer bars on right
-            float eqRight = left + pw - dp(10f);
-            float[] heights = new float[]{0.40f, 0.78f, 0.56f, 0.88f};
-            float barW = dp(2.3f);
-            float gap = dp(2.4f);
-            float eqW = heights.length * barW + (heights.length - 1) * gap;
-            float eqStart = eqRight - eqW;
-            float eqMaxH = ph * 0.42f;
-            for (int i = 0; i < heights.length; i++) {
-                float bh = Math.max(dp(3f), eqMaxH * heights[i]);
-                float bx = eqStart + i * (barW + gap);
-                barRect.set(bx, artCy - bh * 0.5f, bx + barW, artCy + bh * 0.5f);
-                fill.setColor(i % 2 == 0 ? th.accent1 : th.accent2);
-                c.drawRoundRect(barRect, barW * 0.5f, barW * 0.5f, fill);
-            }
-
-            // Title & Theme subtitle
-            float tx = artCx + artD * 0.5f + dp(7f);
-            float maxTextW = Math.max(dp(20f), eqStart - tx - dp(6f));
-            text.setTypeface(Typeface.DEFAULT_BOLD);
-            text.setTextSize(dp(prefs.pillSize == AppPrefs.SIZE_NANO ? 10f : 11f));
-            text.setColor(th.textMain);
-            String titleStr = "GlassPlay";
-            if (text.measureText(titleStr) > maxTextW) {
-                titleStr = TextUtils.ellipsize(titleStr, text,
-                        maxTextW, TextUtils.TruncateAt.END).toString();
-            }
-
-            if (prefs.pillSize == AppPrefs.SIZE_NANO) {
-                c.drawText(titleStr, tx, artCy + dp(3.6f), text);
-            } else {
-                c.drawText(titleStr, tx, artCy - dp(1.5f), text);
-                text.setTypeface(Typeface.DEFAULT);
-                text.setTextSize(dp(9.2f));
-                text.setColor(th.textSub);
-                String subStr = th.label + " · " + prefs.pillSizeLabel();
-                if (text.measureText(subStr) > maxTextW) {
-                    subStr = TextUtils.ellipsize(subStr, text,
-                            maxTextW, TextUtils.TruncateAt.END).toString();
-                }
-                c.drawText(subStr, tx, artCy + dp(9.5f), text);
-            }
-        }
+        return HubUiKit.withAlpha(color, alpha);
     }
 }
