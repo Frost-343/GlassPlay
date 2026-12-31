@@ -1,0 +1,239 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="390" viewBox="0 0 1200 390">
+  <defs>
+    <linearGradient id="tbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0d1424"/>
+    </linearGradient>
+    <linearGradient id="trim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.40"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.40"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="390" rx="20" fill="url(#tbg)"/>
+  <rect x="1" y="1" width="1198" height="388" rx="19" fill="none" stroke="url(#trim)" stroke-width="1.2"/>
+
+  <text x="36" y="38" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700" fill="#94a3b8" letter-spacing="1.5">CATÁLOGO ARQUITECTÓNICO — 22 TEMAS CON PALETA, BARRA, BOTONES Y FONDO PROPIOS</text>
+  <text x="1164" y="38" text-anchor="end" font-family="Segoe UI, Inter, sans-serif" font-size="11.5" font-weight="600" fill="#6ee7b7">TINTE DUAL-TONO V2 OPCIONAL</text>
+
+  <!-- Grid: 6 columns x 4 rows (22 themes + 2 feature summary tiles on row 4) -->
+  <!-- Row 1: y=58 -->
+  <!-- 1. Oscuro -->
+  <g transform="translate(36, 58)">
+    <rect width="176" height="66" rx="16" fill="#141824" stroke="#ffffff" stroke-opacity="0.20" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#10b981"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#f8fafc">Oscuro</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#94a3b8">Liquid Glass</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#ffffff" fill-opacity="0.12"/>
+    <rect x="16" y="51" width="102" height="4" rx="2" fill="#10b981"/>
+  </g>
+  <!-- 2. Claro -->
+  <g transform="translate(226, 58)">
+    <rect width="176" height="66" rx="16" fill="#e8eef7" stroke="#ffffff" stroke-opacity="0.85" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#0284c7"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">Claro</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#475569">Frosted Light</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#0f172a" fill-opacity="0.12"/>
+    <rect x="16" y="51" width="94" height="4" rx="2" fill="#0284c7"/>
+  </g>
+  <!-- 3. OLED -->
+  <g transform="translate(416, 58)">
+    <rect width="176" height="66" rx="16" fill="#030304" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#22c55e"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff">OLED</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#71717a">Pure Black</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#ffffff" fill-opacity="0.10"/>
+    <rect x="16" y="51" width="110" height="4" rx="2" fill="#22c55e"/>
+  </g>
+  <!-- 4. Vinyl -->
+  <g transform="translate(606, 58)">
+    <rect width="176" height="66" rx="16" fill="#181311" stroke="#d97706" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#f59e0b"/>
+    <circle cx="24" cy="26" r="3" fill="#181311"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#fef3c7">Vinyl</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#b45309">Analógico Hi-Fi</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#f59e0b" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="96" height="4" rx="2" fill="#f59e0b"/>
+  </g>
+  <!-- 5. Nord -->
+  <g transform="translate(796, 58)">
+    <rect width="176" height="66" rx="16" fill="#2e3440" stroke="#88c0d0" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#88c0d0"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#eceff4">Nord</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#81a1c1">Ártico Polar</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#88c0d0" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="108" height="4" rx="2" fill="#88c0d0"/>
+  </g>
+  <!-- 6. Mocha -->
+  <g transform="translate(986, 58)">
+    <rect width="176" height="66" rx="16" fill="#1e1e2e" stroke="#cba6f7" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#cba6f7"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#cdd6f4">Mocha</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#f5c2e7">Pastel Studio</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#cba6f7" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="100" height="4" rx="2" fill="#cba6f7"/>
+  </g>
+
+  <!-- Row 2: y=138 -->
+  <!-- 7. Tokyo -->
+  <g transform="translate(36, 138)">
+    <rect width="176" height="66" rx="10" fill="#1a1b26" stroke="#7aa2f7" stroke-opacity="0.50" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#bb9af7"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#c0caf5">Tokyo</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#7aa2f7">Cyber Night</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#7aa2f7" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="116" height="4" rx="2" fill="#7aa2f7"/>
+  </g>
+  <!-- 8. Sunset -->
+  <g transform="translate(226, 138)">
+    <rect width="176" height="66" rx="16" fill="#23121d" stroke="#fb7185" stroke-opacity="0.50" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#fb923c"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#fff1f2">Sunset</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#fda4af">Horizon Warm</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#fb7185" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="90" height="4" rx="2" fill="#fb7185"/>
+  </g>
+  <!-- 9. Pulse -->
+  <g transform="translate(416, 138)">
+    <rect width="176" height="66" rx="16" fill="#111827" stroke="#38bdf8" stroke-opacity="0.50" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#38bdf8"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#f0f9ff">Pulse</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#7dd3fc">Onda Dinámica</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#38bdf8" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="106" height="4" rx="2" fill="#38bdf8"/>
+  </g>
+  <!-- 10. Vintage -->
+  <g transform="translate(606, 138)">
+    <rect width="176" height="66" rx="14" fill="#231c14" stroke="#eab308" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#ca8a04"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#fef9c3">Vintage</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#d97706">Dial Radio</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#eab308" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="84" height="4" rx="2" fill="#eab308"/>
+  </g>
+  <!-- 11. Aero -->
+  <g transform="translate(796, 138)">
+    <rect width="176" height="66" rx="16" fill="#0d2a42" stroke="#7dd3fc" stroke-opacity="0.60" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#38bdf8"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#e0f2fe">Aero</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#7dd3fc">Frutiger Glass</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#7dd3fc" fill-opacity="0.20"/>
+    <rect x="16" y="51" width="112" height="4" rx="2" fill="#38bdf8"/>
+  </g>
+  <!-- 12. Chat -->
+  <g transform="translate(986, 138)">
+    <rect width="176" height="66" rx="16" fill="#0b1f1a" stroke="#25d366" stroke-opacity="0.50" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#25d366"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#ecfdf5">Chat</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#6ee7b7">Nota de Voz</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#25d366" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="104" height="4" rx="2" fill="#25d366"/>
+  </g>
+
+  <!-- Row 3: y=218 -->
+  <!-- 13. Crimson -->
+  <g transform="translate(36, 218)">
+    <rect width="176" height="66" rx="16" fill="#180d10" stroke="#ef4444" stroke-opacity="0.55" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#ef4444"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#fef2f2">Crimson</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#fca5a5">Media Red</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#ef4444" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="118" height="4" rx="2" fill="#ef4444"/>
+  </g>
+  <!-- 14. Lounge -->
+  <g transform="translate(226, 218)">
+    <rect width="176" height="66" rx="16" fill="#1c192b" stroke="#818cf8" stroke-opacity="0.50" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#6366f1"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#eef2ff">Lounge</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#a5b4fc">Club Indigo</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#818cf8" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="94" height="4" rx="2" fill="#818cf8"/>
+  </g>
+  <!-- 15. Clockwork -->
+  <g transform="translate(416, 218)">
+    <rect width="176" height="66" rx="16" fill="#1d1610" stroke="#d4a359" stroke-opacity="0.55" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#d4a359"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#fef3c7">Clockwork</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#d4a359">Engranajes</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#d4a359" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="102" height="4" rx="2" fill="#d4a359"/>
+  </g>
+  <!-- 16. Hazard -->
+  <g transform="translate(606, 218)">
+    <rect width="176" height="66" rx="14" fill="#191612" stroke="#facc15" stroke-opacity="0.60" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#facc15"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#fefce8">Hazard</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#fb923c">Industrial Tape</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#facc15" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="110" height="4" rx="2" fill="#facc15"/>
+  </g>
+  <!-- 17. Astral -->
+  <g transform="translate(796, 218)">
+    <rect width="176" height="66" rx="16" fill="#0d1328" stroke="#60a5fa" stroke-opacity="0.55" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#60a5fa"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#eff6ff">Astral</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#fde047">Expreso Estelar</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#60a5fa" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="122" height="4" rx="2" fill="#60a5fa"/>
+  </g>
+  <!-- 18. Voxel -->
+  <g transform="translate(986, 218)">
+    <rect width="176" height="66" rx="4" fill="#182018" stroke="#4ade80" stroke-opacity="0.60" stroke-width="1.2"/>
+    <rect x="15" y="17" width="18" height="18" rx="2" fill="#4ade80"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#f0fdf4">Voxel</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#86efac">Barra XP Pixel</text>
+    <rect x="16" y="51" width="144" height="4" rx="1" fill="#4ade80" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="98" height="4" rx="1" fill="#4ade80"/>
+  </g>
+
+  <!-- Row 4: y=298 -->
+  <!-- 19. Tactical -->
+  <g transform="translate(36, 298)">
+    <rect width="176" height="66" rx="8" fill="#11191d" stroke="#22d3ee" stroke-opacity="0.50" stroke-width="1"/>
+    <polygon points="24,16 34,26 24,36 14,26" fill="#22d3ee"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#ecfeff">Tactical</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#67e8f9">HUD 3 Placas</text>
+    <rect x="16" y="51" width="44" height="4" rx="1" fill="#22d3ee"/>
+    <rect x="65" y="51" width="44" height="4" rx="1" fill="#22d3ee"/>
+    <rect x="114" y="51" width="46" height="4" rx="1" fill="#22d3ee" fill-opacity="0.25"/>
+  </g>
+  <!-- 20. Prism -->
+  <g transform="translate(226, 298)">
+    <rect width="176" height="66" rx="16" fill="#17132a" stroke="#c084fc" stroke-opacity="0.55" stroke-width="1"/>
+    <polygon points="24,16 33,26 24,36 15,26" fill="#c084fc"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#faf5ff">Prism</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#e879f9">Refracción</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#c084fc" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="110" height="4" rx="2" fill="#c084fc"/>
+  </g>
+  <!-- 21. Mythic -->
+  <g transform="translate(416, 298)">
+    <rect width="176" height="66" rx="16" fill="#170f21" stroke="#f59e0b" stroke-opacity="0.60" stroke-width="1"/>
+    <circle cx="24" cy="26" r="10" fill="#e11d48" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#fef3c7">Mythic</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#fbbf24">Oro y Carmesí</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#f59e0b" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="104" height="4" rx="2" fill="#f59e0b"/>
+  </g>
+  <!-- 22. Miku (Featured New!) -->
+  <g transform="translate(606, 298)">
+    <rect width="176" height="66" rx="16" fill="#0e121c" stroke="#39c5bb" stroke-opacity="0.78" stroke-width="1.3"/>
+    <circle cx="24" cy="26" r="10" fill="#39c5bb" stroke="#e12885" stroke-width="1.8"/>
+    <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#ecfeff">Miku</text>
+    <rect x="130" y="13" width="34" height="14" rx="7" fill="#e12885" fill-opacity="0.25" stroke="#e12885" stroke-opacity="0.7" stroke-width="0.9"/>
+    <text x="147" y="23" text-anchor="middle" font-family="Segoe UI, Inter, sans-serif" font-size="8.5" font-weight="700" fill="#fbcfe8">01</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#5eead4">Vocaloid Synth</text>
+    <rect x="16" y="51" width="144" height="4" rx="2" fill="#39c5bb" fill-opacity="0.18"/>
+    <rect x="16" y="51" width="120" height="4" rx="2" fill="#39c5bb"/>
+    <circle cx="136" cy="53" r="3" fill="#e12885"/>
+  </g>
+
+  <!-- Summary callout spanning last 2 slots -->
+  <g transform="translate(796, 298)">
+    <rect width="366" height="66" rx="16" fill="#ffffff" fill-opacity="0.04" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>
+    <text x="18" y="27" font-family="Segoe UI, Inter, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Tinte Adaptativo de Carátula v2</text>
+    <text x="18" y="45" font-family="Segoe UI, Inter, sans-serif" font-size="10.5" fill="#94a3b8">Muestreo 36×36 en 24 buckets HSL · 4 niveles (OFF / Sutil / Medio / Vivo)</text>
+    <text x="18" y="58" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#6ee7b7">Retinta paleta, sliders, bordes y acentos conservando el 100% del tema en OFF</text>
+  </g>
+</svg>

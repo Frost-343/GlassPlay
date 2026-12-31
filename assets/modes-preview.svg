@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320">
+  <defs>
+    <linearGradient id="mbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080d18"/>
+      <stop offset="100%" stop-color="#0d1526"/>
+    </linearGradient>
+    <linearGradient id="mrim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="macc" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="50%" stop-color="#39c5bb"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="mmiku" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#39c5bb"/>
+      <stop offset="100%" stop-color="#e12885"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="320" rx="20" fill="url(#mbg)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="19" fill="none" stroke="url(#mrim)" stroke-width="1.2"/>
+
+  <!-- Section headers -->
+  <text x="44" y="42" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700" fill="#94a3b8" letter-spacing="1.4">4 TAMAÑOS DE PILL CON CONTROLES INLINE Y MINI BARRA TEMÁTICA</text>
+  <text x="646" y="42" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="700" fill="#94a3b8" letter-spacing="1.4">CARD REDIMENSIONABLE 2D + MODO FANTASMA SELECTIVO</text>
+
+  <!-- Vertical divider -->
+  <line x1="604" y1="30" x2="604" y2="290" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>
+
+  <!-- LEFT COLUMN: 4 Pill Sizes -->
+  <!-- 1. Nano -->
+  <g transform="translate(44, 66)">
+    <text x="0" y="14" font-family="Segoe UI, Inter, sans-serif" font-size="11" font-weight="600" fill="#64748b">NANO · 190×38 (PC) / 108×24 (Android)</text>
+    <g transform="translate(0, 22)">
+      <rect x="0" y="0" width="212" height="38" rx="19" fill="#111c32" stroke="url(#mrim)" stroke-width="1.1"/>
+      <circle cx="19" cy="19" r="12" fill="url(#macc)" fill-opacity="0.85"/>
+      <rect x="38" y="15.5" width="76" height="6" rx="3" fill="#e2e8f0" fill-opacity="0.88"/>
+      <!-- Inline buttons -->
+      <circle cx="132" cy="19" r="9.5" fill="#ffffff" fill-opacity="0.1"/>
+      <polygon points="129.5,15.5 135.5,19 129.5,22.5" fill="#f8fafc"/>
+      <circle cx="155" cy="19" r="9.5" fill="#ffffff" fill-opacity="0.07"/>
+      <polygon points="152.5,15.5 157.5,19 152.5,22.5" fill="#cbd5e1"/>
+      <!-- Mini EQ -->
+      <rect x="174" y="14" width="3" height="10" rx="1.5" fill="#34d399"/>
+      <rect x="180" y="10" width="3" height="18" rx="1.5" fill="#38bdf8"/>
+      <rect x="186" y="13" width="3" height="12" rx="1.5" fill="#39c5bb"/>
+      <rect x="192" y="16" width="3" height="7" rx="1.5" fill="#34d399"/>
+      <!-- Mini progress -->
+      <rect x="20" y="34" width="172" height="2" rx="1" fill="#ffffff" fill-opacity="0.12"/>
+      <rect x="20" y="34" width="110" height="2" rx="1" fill="url(#macc)"/>
+    </g>
+  </g>
+
+  <!-- 2. Mini -->
+  <g transform="translate(310, 66)">
+    <text x="0" y="14" font-family="Segoe UI, Inter, sans-serif" font-size="11" font-weight="600" fill="#64748b">MINI · 224×44 (PC) / 126×28 (Android)</text>
+    <g transform="translate(0, 22)">
+      <rect x="0" y="0" width="248" height="44" rx="22" fill="#111c32" stroke="url(#mrim)" stroke-width="1.1"/>
+      <circle cx="22" cy="22" r="14" fill="url(#mmiku)"/>
+      <rect x="44" y="13" width="84" height="5.5" rx="2.75" fill="#f1f5f9" fill-opacity="0.9"/>
+      <rect x="44" y="23" width="54" height="4" rx="2" fill="#94a3b8" fill-opacity="0.65"/>
+      <circle cx="152" cy="22" r="10.5" fill="#ffffff" fill-opacity="0.1"/>
+      <rect x="149" y="17.5" width="2.2" height="9" rx="1" fill="#f8fafc"/>
+      <rect x="153" y="17.5" width="2.2" height="9" rx="1" fill="#f8fafc"/>
+      <circle cx="178" cy="22" r="10.5" fill="#ffffff" fill-opacity="0.07"/>
+      <polygon points="175,18 180.5,22 175,26" fill="#cbd5e1"/>
+      <rect x="200" y="15" width="3" height="14" rx="1.5" fill="#39c5bb"/>
+      <rect x="206" y="10" width="3" height="24" rx="1.5" fill="#e12885"/>
+      <rect x="212" y="14" width="3" height="16" rx="1.5" fill="#39c5bb"/>
+      <rect x="218" y="18" width="3" height="10" rx="1.5" fill="#e12885"/>
+      <rect x="22" y="39.5" width="204" height="2.2" rx="1.1" fill="#ffffff" fill-opacity="0.12"/>
+      <rect x="22" y="39.5" width="136" height="2.2" rx="1.1" fill="url(#mmiku)"/>
+    </g>
+  </g>
+
+  <!-- 3. Normal -->
+  <g transform="translate(44, 152)">
+    <text x="0" y="14" font-family="Segoe UI, Inter, sans-serif" font-size="11" font-weight="600" fill="#64748b">NORMAL · 256×52 (PC) / 154×32 (Android)</text>
+    <g transform="translate(0, 22)">
+      <rect x="0" y="0" width="286" height="50" rx="25" fill="#111c32" stroke="url(#mrim)" stroke-width="1.1"/>
+      <circle cx="25" cy="25" r="16" fill="url(#macc)"/>
+      <rect x="50" y="15" width="102" height="6" rx="3" fill="#f1f5f9" fill-opacity="0.9"/>
+      <rect x="50" y="26" width="66" height="4.5" rx="2.25" fill="#94a3b8" fill-opacity="0.65"/>
+      <circle cx="176" cy="25" r="11.5" fill="#ffffff" fill-opacity="0.1"/>
+      <rect x="172.8" y="20" width="2.4" height="10" rx="1" fill="#f8fafc"/>
+      <rect x="177" y="20" width="2.4" height="10" rx="1" fill="#f8fafc"/>
+      <circle cx="204" cy="25" r="11.5" fill="#ffffff" fill-opacity="0.07"/>
+      <polygon points="200.5,20.5 207,25 200.5,29.5" fill="#cbd5e1"/>
+      <rect x="228" y="17" width="3.5" height="16" rx="1.75" fill="#34d399"/>
+      <rect x="235" y="11" width="3.5" height="24" rx="1.75" fill="#38bdf8"/>
+      <rect x="242" y="15" width="3.5" height="18" rx="1.75" fill="#39c5bb"/>
+      <rect x="249" y="19" width="3.5" height="12" rx="1.75" fill="#34d399"/>
+      <rect x="256" y="14" width="3.5" height="20" rx="1.75" fill="#38bdf8"/>
+      <rect x="24" y="45" width="238" height="2.4" rx="1.2" fill="#ffffff" fill-opacity="0.12"/>
+      <rect x="24" y="45" width="160" height="2.4" rx="1.2" fill="url(#macc)"/>
+    </g>
+  </g>
+
+  <!-- 4. Grande -->
+  <g transform="translate(44, 232)">
+    <text x="0" y="14" font-family="Segoe UI, Inter, sans-serif" font-size="11" font-weight="600" fill="#6ee7b7">GRANDE · 316×52 (PC) / 192×32 (Android) — CON CONTROLES SELECTIVOS EN MODO FANTASMA</text>
+    <g transform="translate(0, 22)">
+      <rect x="0" y="0" width="514" height="50" rx="25" fill="#111c32" stroke="url(#mrim)" stroke-width="1.2"/>
+      <circle cx="25" cy="25" r="16" fill="url(#macc)"/>
+      <text x="54" y="23" font-family="Segoe UI, Inter, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Resonance (Live Acoustic Mix)</text>
+      <text x="54" y="37" font-family="Segoe UI, Inter, sans-serif" font-size="10" fill="#94a3b8">Aurora Sessions · 24-bit Lossless</text>
+
+      <!-- Ghost selective clickable highlight box -->
+      <rect x="334" y="8" width="68" height="34" rx="17" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-dasharray="3 3" stroke-opacity="0.7" stroke-width="1.1"/>
+      <circle cx="352" cy="25" r="12" fill="#ffffff" fill-opacity="0.14"/>
+      <rect x="348.5" y="20" width="2.4" height="10" rx="1" fill="#f8fafc"/>
+      <rect x="353" y="20" width="2.4" height="10" rx="1" fill="#f8fafc"/>
+      <circle cx="384" cy="25" r="12" fill="#ffffff" fill-opacity="0.10"/>
+      <polygon points="380.5,20.5 387,25 380.5,29.5" fill="#f8fafc"/>
+
+      <!-- 5-bar EQ -->
+      <rect x="424" y="16" width="4" height="18" rx="2" fill="#34d399"/>
+      <rect x="433" y="10" width="4" height="24" rx="2" fill="#38bdf8"/>
+      <rect x="442" y="14" width="4" height="20" rx="2" fill="#39c5bb"/>
+      <rect x="451" y="9" width="4" height="25" rx="2" fill="#67e8f9"/>
+      <rect x="460" y="18" width="4" height="16" rx="2" fill="#34d399"/>
+
+      <!-- Mini progress -->
+      <rect x="24" y="45" width="466" height="2.4" rx="1.2" fill="#ffffff" fill-opacity="0.12"/>
+      <rect x="24" y="45" width="318" height="2.4" rx="1.2" fill="url(#macc)"/>
+      <circle cx="342" cy="46.2" r="2.6" fill="#e0f2fe"/>
+    </g>
+  </g>
+
+  <!-- RIGHT COLUMN: 2D Resizable Card Diagram -->
+  <g transform="translate(646, 72)">
+    <!-- Outer resize bounding box (dashed) -->
+    <rect x="0" y="0" width="508" height="214" rx="28" fill="#ffffff" fill-opacity="0.02" stroke="#38bdf8" stroke-opacity="0.35" stroke-dasharray="5 5" stroke-width="1.2"/>
+
+    <!-- Corner resize handles -->
+    <circle cx="0" cy="0" r="4.5" fill="#38bdf8"/>
+    <circle cx="508" cy="0" r="4.5" fill="#38bdf8"/>
+    <circle cx="0" cy="214" r="4.5" fill="#38bdf8"/>
+    <circle cx="508" cy="214" r="4.5" fill="#38bdf8"/>
+
+    <!-- Dimension callouts -->
+    <text x="254" y="18" text-anchor="middle" font-family="Segoe UI, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#7dd3fc">ANCHO LIBRE: 320 – 520 DIP (PC) · 216 – 320 dp (Android)</text>
+    <text x="254" y="204" text-anchor="middle" font-family="Segoe UI, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#7dd3fc">DOBLE CLIC EN CUALQUIER BORDE RESTAURA EL TAMAÑO BASE</text>
+
+    <!-- Actual Card inside -->
+    <g transform="translate(56, 32)">
+      <rect x="0" y="0" width="396" height="150" rx="26" fill="#101a2e" stroke="url(#mrim)" stroke-width="1.3"/>
+      <!-- Art -->
+      <rect x="20" y="20" width="60" height="60" rx="15" fill="url(#mmiku)" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1"/>
+      <text x="96" y="42" font-family="Segoe UI, Inter, sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Escala proporcional en los 22 temas</text>
+      <text x="96" y="61" font-family="Segoe UI, Inter, sans-serif" font-size="11" fill="#94a3b8">Carátula, espectro 13 bandas, barra y dock sincronizados</text>
+
+      <!-- Progress -->
+      <rect x="20" y="96" width="356" height="4.5" rx="2.25" fill="#ffffff" fill-opacity="0.12"/>
+      <rect x="20" y="96" width="234" height="4.5" rx="2.25" fill="url(#mmiku)"/>
+      <circle cx="254" cy="98.25" r="5" fill="#f8fafc" stroke="#e12885" stroke-width="1.8"/>
+
+      <!-- Dock -->
+      <rect x="20" y="112" width="356" height="26" rx="13" fill="#ffffff" fill-opacity="0.045" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>
+      <polygon points="154,120 147,125 154,130" fill="#cbd5e1"/>
+      <circle cx="198" cy="125" r="10.5" fill="url(#mmiku)"/>
+      <rect x="194.8" y="120.5" width="2.2" height="9" rx="1" fill="#080d18"/>
+      <rect x="199" y="120.5" width="2.2" height="9" rx="1" fill="#080d18"/>
+      <polygon points="242,120 249,125 242,130" fill="#cbd5e1"/>
+
+      <!-- Height badge on right -->
+      <rect x="296" y="117" width="68" height="16" rx="8" fill="#39c5bb" fill-opacity="0.15" stroke="#39c5bb" stroke-opacity="0.4" stroke-width="0.9"/>
+      <text x="330" y="128" text-anchor="middle" font-family="Segoe UI, Inter, sans-serif" font-size="9" font-weight="700" fill="#99f6e4">164–260 H</text>
+    </g>
+  </g>
+</svg>
