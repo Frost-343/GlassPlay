@@ -152,20 +152,33 @@ impl GlassRenderer {
                     }
                 }
                 EqStyle::ZzzBlocks => {
-                    // Chunky street-cassette blocks with bold secondary peak caps
+                    // Stacked segmented Decibel LED blocks with floating orange peak cap
+                    let body_br = self.brush(rgb_a(c1, 0.94));
+                    let cap_br = self.brush(rgb_a(c2, 0.98));
+                    let seg_h = 2.0f32;
+                    let seg_step = 3.0f32;
                     for i in 0..BARS {
                         let (_, lvl, pk) = sample(i);
                         let h = 2.0 + max_h * lvl;
                         let bx = x0 + i as f32 * (bar_w + gap);
-                        let by = bottom_y - h;
-                        let rr = rounded_rect(RectF::new(bx, by, bar_w, h), 0.8);
-                        self.d2d_ctx
-                            .FillRoundedRectangle(&rr, self.brush(rgb_a(c1, 0.82 + 0.16 * lvl)));
+                        let segs = ((h / seg_step).ceil() as usize).max(1);
+                        for s in 0..segs {
+                            let sy = bottom_y - (s as f32 + 1.0) * seg_step + 1.0;
+                            if sy < layout.time_elapsed.y - 1.0 {
+                                break;
+                            }
+                            self.d2d_ctx.FillRectangle(
+                                &d2d_rect(RectF::new(bx, sy, bar_w, seg_h)),
+                                body_br,
+                            );
+                        }
                         if pk > lvl + 0.04 || lvl > 0.62 {
                             let py = (bottom_y - (2.0 + max_h * pk.max(lvl)) - 1.8)
                                 .max(layout.time_elapsed.y - 1.0);
-                            self.d2d_ctx
-                                .FillRectangle(&d2d_rect(RectF::new(bx, py, bar_w, 2.2)), self.brush(rgb_a(c2, 0.98)));
+                            self.d2d_ctx.FillRectangle(
+                                &d2d_rect(RectF::new(bx, py, bar_w, seg_h)),
+                                cap_br,
+                            );
                         }
                     }
                 }

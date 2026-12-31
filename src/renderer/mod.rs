@@ -840,11 +840,8 @@ impl GlassRenderer {
             };
             let plaque_x = card_ox + art.right() + 6.0 + miku_pad;
             let plaque_w = (card_ox + card_w - 78.0 - plaque_x).max(96.0);
-            let plaque_rect = RectF::new(plaque_x, 13.0, plaque_w, art.h);
-            let dock_h = (52.0 + (card_h - CARD_H).max(0.0) * 0.10)
-                .clamp(48.0, 60.0)
-                .round();
-            let dock_y = card_h - dock_h - 14.0;
+            let plaque_rect = RectF::new(plaque_x, 12.5, plaque_w, art.h);
+            let (dock_y, dock_h) = crate::ui_layout::card_dock_metrics(card_h);
 
             let frame = FrameCtx {
                 gx,

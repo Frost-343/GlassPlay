@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
             String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             if (vn != null && !vn.isEmpty()) return vn;
         } catch (Throwable ignored) {}
-        return "1.7.3";
+        return "1.8.1";
     }
 
     private int getStatusBarTopPad() {

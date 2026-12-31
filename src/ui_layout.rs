@@ -276,6 +276,20 @@ fn layout_chip_row(
     }
 }
 
+/// Shared vertical dock metrics keeping `ui_layout` and `renderer` perfectly synced.
+pub fn card_dock_metrics(card_h: f32) -> (f32, f32) {
+    let ch = card_h.clamp(MIN_CARD_H, MAX_CARD_H);
+    let dock_h = (52.0 + (ch - CARD_H) * 0.20).clamp(46.0, 60.0).round();
+    let bot_margin = lerp(
+        10.0,
+        14.0,
+        ((ch - MIN_CARD_H) / (CARD_H - MIN_CARD_H)).clamp(0.0, 1.0),
+    )
+    .round();
+    let dock_top = ch - dock_h - bot_margin;
+    (dock_top, dock_h)
+}
+
 pub fn compute_layout(
     mode: UiMode,
     pill_size: PillSize,
@@ -444,14 +458,17 @@ pub fn compute_layout(
     // Responsive 2D Card geometry scaling cleanly in W (320..520) and H (164..260)
     let art_sz = (54.0 + (ch - CARD_H) * 0.26).clamp(50.0, 78.0).round();
     let text_x = 15.0 + art_sz + 12.0;
-    let text_y = (14.0 + (art_sz - 46.0) * 0.5).round();
+    let text_y = (13.0 + (art_sz - 46.0) * 0.5).round();
     let card_title_w = (cw - text_x - 79.0).max(96.0);
-    let dock_h = (52.0 + (ch - CARD_H).max(0.0) * 0.10).clamp(48.0, 60.0).round();
-    let dock_top = ch - dock_h - 14.0;
+    let (dock_top, dock_h) = card_dock_metrics(ch);
     let dock_y = (dock_top + (dock_h - 32.0) * 0.5).round();
-    let top_bottom = 14.0 + art_sz;
-    let mid_space = (dock_top - top_bottom).max(36.0);
-    let prog_hit_y = (top_bottom + (mid_space - 36.0) * 0.5).round();
+    let top_bottom = (13.0 + art_sz).max(67.0);
+    let mid_space = (dock_top - top_bottom).max(34.0);
+    let extra_mid = (mid_space - 33.0).max(0.0);
+    let prog_hit_y = (top_bottom + 3.5 + extra_mid * 0.50)
+        .min(dock_top - 30.5)
+        .round();
+    let time_y = (prog_hit_y + 17.5).min(dock_top - 16.0).round();
     let vol_cap_x = 147.0;
     let vol_cap_w = (cw - 162.0).max(158.0);
     let vol_slider_x = vol_cap_x + 31.0;
@@ -472,16 +489,16 @@ pub fn compute_layout(
         pill_ct_dot,
         pill_eq,
         // Card (cw x ch)
-        card_art: RectF::new(15.0, 14.0, art_sz, art_sz),
+        card_art: RectF::new(15.0, 13.0, art_sz, art_sz),
         card_title: RectF::new(text_x, text_y, card_title_w, 22.0),
         card_artist: RectF::new(text_x, text_y + 24.0, card_title_w, 18.0),
-        copy_btn: RectF::new(cw - 72.0, 14.0, 26.0, 26.0),
-        pin_btn: RectF::new(cw - 41.0, 14.0, 26.0, 26.0),
-        settings_btn: RectF::new(cw - 41.0, 45.0, 26.0, 26.0),
+        copy_btn: RectF::new(cw - 71.0, 13.0, 25.0, 25.0),
+        pin_btn: RectF::new(cw - 40.0, 13.0, 25.0, 25.0),
+        settings_btn: RectF::new(cw - 40.0, 42.0, 25.0, 25.0),
         progress_hit: RectF::new(15.0, prog_hit_y, inner_w, 16.0),
         progress_rail: RectF::new(15.0, prog_hit_y + 6.0, inner_w, 4.5),
-        time_elapsed: RectF::new(15.0, prog_hit_y + 17.0, 60.0, 15.0),
-        time_total: RectF::new(cw - 75.0, prog_hit_y + 17.0, 60.0, 15.0),
+        time_elapsed: RectF::new(15.0, time_y, 60.0, 15.0),
+        time_total: RectF::new(cw - 75.0, time_y, 60.0, 15.0),
         open_spotify_btn: RectF::new(15.0, dock_y + 1.0, 118.0, 30.0),
         prev_btn: RectF::new(15.0, dock_y, 32.0, 32.0),
         play_pause_btn: RectF::new(54.0, dock_y - 3.5, 39.0, 39.0),
@@ -649,4 +666,40 @@ pub fn format_time(ms: u64) -> String {
     let m = total_sec / 60;
     let s = total_sec % 60;
     format!("{m}:{s:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn card_progress_bar_clears_row1_and_dock_at_all_heights() {
+        for ch in [MIN_CARD_H, 172.0, CARD_H, 220.0, MAX_CARD_H] {
+            let l = compute_layout(UiMode::Card, PillSize::Normal, true, CARD_W, ch);
+            let (dock_top, _) = card_dock_metrics(ch);
+            assert!(
+                l.progress_hit.y >= l.settings_btn.bottom() + 4.0,
+                "ch={ch}: progress_hit.y={} overlaps settings_btn.bottom()={}",
+                l.progress_hit.y,
+                l.settings_btn.bottom()
+            );
+            assert!(
+                l.progress_hit.y >= l.card_art.bottom() + 4.0,
+                "ch={ch}: progress_hit.y={} overlaps card_art.bottom()={}",
+                l.progress_hit.y,
+                l.card_art.bottom()
+            );
+            assert!(
+                l.time_elapsed.y >= l.progress_hit.bottom(),
+                "ch={ch}: time_elapsed.y={} overlaps progress_hit.bottom()={}",
+                l.time_elapsed.y,
+                l.progress_hit.bottom()
+            );
+            assert!(
+                l.time_elapsed.bottom() <= dock_top,
+                "ch={ch}: time_elapsed.bottom()={} overlaps dock_top={dock_top}",
+                l.time_elapsed.bottom()
+            );
+        }
+    }
 }

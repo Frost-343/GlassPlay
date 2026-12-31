@@ -423,10 +423,10 @@ impl GlassRenderer {
                             self.fill_triangle(&self.d2d_ctx, pt(sx, sy - sr), pt(sx, sy + sr), pt(sx + sr * 0.72, sy), sbr);
                         }
 
-                        // Upright square MLBB Land of Dawn minimap tucked in empty 26x26 pocket below Copy & left of Settings
-                        let ms = 26.0;
-                        let mx = card_ox + f.card_w - 72.0;
-                        let my = 45.0;
+                        // Upright square MLBB Land of Dawn minimap tucked in empty 25x25 pocket below Copy & left of Settings
+                        let ms = 25.0;
+                        let mx = card_ox + f.card_w - 71.0;
+                        let my = 42.0;
                         let mrect = RectF::new(mx, my, ms, ms);
                         let mrr = rounded_rect(mrect, 4.0);
                         self.d2d_ctx.FillRoundedRectangle(&mrr, self.brush(rgba(0.05, 0.05, 0.11, (0.76 * panel_op * ba).min(0.96))));

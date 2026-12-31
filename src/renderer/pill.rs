@@ -413,23 +413,31 @@ impl GlassRenderer {
                     }
                 }
                 EqStyle::ZzzBlocks => {
-                    // 4 chunky ZZZ acid-lime blocks with orange floating peak caps
+                    // 4 stacked segmented ZZZ Decibel LED blocks with floating orange peak caps
                     let c2 = ui.effective_palette().1;
                     let bars = [(lv[0], pk[0]), (lv[1], pk[1]), (lv[3], pk[3]), (lv[4], pk[4])];
                     let cap_c = rgb_a(c2, 0.98);
+                    let seg_h = 2.0f32;
+                    let seg_step = 3.0f32;
                     for (i, &(lvl, peak)) in bars.iter().enumerate() {
                         let h = 2.8 + 11.0 * lvl;
                         let x = layout.pill_eq.x + i as f32 * 4.2;
-                        let y = layout.pill_eq.bottom() - h;
-                        self.d2d_ctx.FillRoundedRectangle(
-                            &rounded_rect(RectF::new(x, y, 3.0, h), 0.8),
-                            self.brush(eq_color),
-                        );
+                        let segs = ((h / seg_step).ceil() as usize).max(1);
+                        for s in 0..segs {
+                            let sy = layout.pill_eq.bottom() - (s as f32 + 1.0) * seg_step + 1.0;
+                            if sy < layout.pill_eq.y {
+                                break;
+                            }
+                            self.d2d_ctx.FillRectangle(
+                                &d2d_rect(RectF::new(x, sy, 3.0, seg_h)),
+                                self.brush(eq_color),
+                            );
+                        }
                         if (show_peaks && peak > lvl + 0.04) || lvl > 0.68 {
                             let py = (layout.pill_eq.bottom() - (2.8 + 11.0 * peak.max(lvl)) - 1.6)
                                 .max(layout.pill_eq.y);
                             self.d2d_ctx.FillRectangle(
-                                &d2d_rect(RectF::new(x, py, 3.0, 2.6)),
+                                &d2d_rect(RectF::new(x, py, 3.0, seg_h)),
                                 self.brush(cap_c),
                             );
                         }
@@ -879,22 +887,62 @@ impl GlassRenderer {
                 self.fill_triangle(&self.d2d_ctx, pt(tx, cy - d), pt(tx, cy + d), pt(tx - d, cy), gbr);
             }
             ProgressStyle::ZzzHazard => {
-                let rr = rounded_rect(track, 0.8);
+                // Mini ZZZ Combat Decibel Gauge for Pill
+                let rr = rounded_rect(track, 1.0);
                 self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(tr_col));
+                // Subtle 33%/66% Decibel tier ticks
+                let div_br = self.brush(rgba(1.0, 1.0, 1.0, 0.28));
+                for frac in [1.0f32 / 3.0, 2.0f32 / 3.0] {
+                    let dx = track.x + bar_w * frac;
+                    self.d2d_ctx.DrawLine(pt(dx, track.y + 0.3), pt(dx, track.bottom() - 0.3), div_br, 0.7, None);
+                }
                 if ratio > 0.002 {
                     let fill = RectF::new(track.x, track.y, (bar_w * ratio).max(bar_h), bar_h);
-                    self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill, 0.8), self.brush(rgb_a(c1, 0.98)));
-                    let notch_br = self.brush(rgba(0.06, 0.06, 0.07, 0.60));
-                    let mut nx = fill.x + 5.0;
-                    while nx < fill.right() - 1.5 {
-                        self.d2d_ctx.DrawLine(pt(nx, fill.y), pt(nx - 2.0, fill.bottom()), notch_br, 1.2, None);
-                        nx += 7.0;
+                    let stops = [
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                    ];
+                    if let Ok(lin) = self.create_linear_brush(pt(fill.x, cy), pt(fill.right(), cy), &stops) {
+                        self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill, 0.8), &lin);
+                    } else {
+                        self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill, 0.8), self.brush(rgb_a(c1, 0.98)));
+                    }
+                    let slant = 2.0f32;
+                    let notch_br = self.brush(rgba(0.06, 0.06, 0.07, 0.56));
+                    let mut nx = fill.x + 3.0;
+                    while nx < fill.right() + slant {
+                        let u_lo = ((nx - fill.right()) / slant).max(0.0);
+                        let u_hi = ((nx - fill.x) / slant).min(1.0);
+                        if u_hi > u_lo + 0.05 {
+                            self.d2d_ctx.DrawLine(
+                                pt(nx - slant * u_lo, fill.y + bar_h * u_lo),
+                                pt(nx - slant * u_hi, fill.y + bar_h * u_hi),
+                                notch_br,
+                                1.15,
+                                None,
+                            );
+                        }
+                        nx += 6.5;
                     }
                 }
-                self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgba(0.0, 0.0, 0.0, 0.82)), 0.8, None);
-                self.d2d_ctx.FillRectangle(
-                    &d2d_rect(RectF::new(tx - 1.2, cy - 2.6, 2.4, 5.2)),
-                    self.brush(rgb_a(c2, 0.99)),
+                self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgba(0.0, 0.0, 0.0, 0.88)), 0.85, None);
+                // Slanted kinetic c2 + white core spark tip
+                let sl = 1.3f32;
+                let pw = 1.5f32;
+                let hy = 2.8f32;
+                let c2_br = self.brush(rgb_a(c2, 0.99));
+                let tl = pt(tx - pw + sl, cy - hy);
+                let tr = pt(tx + pw + sl, cy - hy);
+                let br = pt(tx + pw - sl, cy + hy);
+                let bl = pt(tx - pw - sl, cy + hy);
+                self.fill_triangle(&self.d2d_ctx, tl, tr, br, c2_br);
+                self.fill_triangle(&self.d2d_ctx, tl, br, bl, c2_br);
+                self.d2d_ctx.DrawLine(
+                    pt(tx + sl * 0.75, cy - hy + 0.7),
+                    pt(tx - sl * 0.75, cy + hy - 0.7),
+                    self.brush(rgba(1.0, 1.0, 1.0, 0.92)),
+                    0.85,
+                    None,
                 );
             }
             ProgressStyle::WarpTrail => {

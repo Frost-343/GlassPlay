@@ -535,14 +535,31 @@ impl GlassRenderer {
                     self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(bg));
                     self.d2d_ctx
                         .DrawRoundedRectangle(&rr, self.brush(bd), stroke_w, None);
-                    if design.button == ButtonStyle::ZzzChunky && is_play {
-                        self.d2d_ctx.DrawLine(
-                            pt(r.x + 6.0, r.y + 1.8),
-                            pt(r.right() - 6.0, r.y + 1.8),
-                            self.brush(rgba(1.0, 1.0, 1.0, 0.48)),
-                            1.2,
-                            None,
-                        );
+                    if design.button == ButtonStyle::ZzzChunky {
+                        let c2 = ui.effective_palette().1;
+                        if is_play {
+                            self.d2d_ctx.DrawLine(
+                                pt(r.x + 6.0, r.y + 1.8),
+                                pt(r.right() - 6.0, r.y + 1.8),
+                                self.brush(rgba(1.0, 1.0, 1.0, 0.48)),
+                                1.2,
+                                None,
+                            );
+                            // Bold diagonal c2 corner racing slash at bottom-right
+                            self.fill_triangle(
+                                &self.d2d_ctx,
+                                pt(r.right() - 10.5, r.bottom() - 1.5),
+                                pt(r.right() - 1.5, r.bottom() - 10.5),
+                                pt(r.right() - 1.5, r.bottom() - 1.5),
+                                self.brush(rgb_a(c2, 0.96)),
+                            );
+                        } else {
+                            // Tiny c2 corner indicator pip at bottom-right
+                            self.d2d_ctx.FillRectangle(
+                                &d2d_rect(RectF::new(r.right() - 4.8, r.bottom() - 4.8, 2.2, 2.2)),
+                                self.brush(rgb_a(c2, 0.92)),
+                            );
+                        }
                     }
                     if design.button == ButtonStyle::StoneBlock {
                         let (hi_c, hi_w, lo_c, lo_w) = if is_play {

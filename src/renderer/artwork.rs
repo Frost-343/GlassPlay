@@ -521,37 +521,70 @@ impl GlassRenderer {
                     }
                 }
                 ArtStyle::ZzzTape => {
+                    let c1 = ui.effective_accent();
                     let c2 = ui.effective_palette().1;
                     if is_circle {
                         let groove = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rect.w * 0.36, radiusY: rect.h * 0.36 };
-                        self.d2d_ctx.DrawEllipse(&groove, self.brush(rgba(0.0, 0.0, 0.0, 0.42)), 1.2, None);
+                        self.d2d_ctx.DrawEllipse(&groove, self.brush(rgba(0.0, 0.0, 0.0, 0.44)), 1.2, None);
+                        // Subtle outer notched kinetic Drive-Disc ring
+                        let r_out = rect.w * 0.47;
+                        let notch_br = self.brush(rgb_a(c1, 0.55));
                         let base_a = angle_deg * (PI / 180.0);
-                        let obr = self.brush(rgb_a(c2, 0.94));
+                        for i in 0..8 {
+                            let a = base_a * 0.5 + i as f32 * (2.0 * PI / 8.0);
+                            self.d2d_ctx.DrawLine(
+                                pt(cx + a.cos() * (r_out - 2.0), cy + a.sin() * (r_out - 2.0)),
+                                pt(cx + a.cos() * r_out, cy + a.sin() * r_out),
+                                notch_br,
+                                1.1,
+                                None,
+                            );
+                        }
+                        // Spinning 3-spoke Drive-Disc blades in c2
+                        let obr = self.brush(rgb_a(c2, 0.95));
                         for i in 0..3 {
                             let a = base_a + i as f32 * (2.0 * PI / 3.0);
                             self.d2d_ctx.DrawLine(
                                 pt(cx + a.cos() * 4.5, cy + a.sin() * 4.5),
                                 pt(cx + a.cos() * (rect.w * 0.34), cy + a.sin() * (rect.h * 0.34)),
                                 obr,
-                                1.8,
+                                1.9,
                                 None,
                             );
                         }
                         let hub = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: 4.4, radiusY: 4.4 };
-                        self.d2d_ctx.DrawEllipse(&hub, self.brush(rgb_a(ui.effective_accent(), 0.95)), 1.7, None);
+                        self.d2d_ctx.DrawEllipse(&hub, self.brush(rgb_a(c1, 0.95)), 1.7, None);
                         let dot = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: 1.9, radiusY: 1.9 };
                         self.d2d_ctx.FillEllipse(&dot, self.brush(rgba(0.06, 0.06, 0.07, 0.96)));
                     } else {
+                        // Jet-black comic hard-shadow offset (+2.2, +2.2) along right & bottom edges
+                        let sh_br = self.brush(rgba(0.0, 0.0, 0.0, 0.80));
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(rect.right(), rect.y + 2.2, 2.2, rect.h)),
+                            sh_br,
+                        );
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(rect.x + 2.2, rect.bottom(), rect.w, 2.2)),
+                            sh_br,
+                        );
                         // Bold orange L-brackets with crisp outer black shadow on Card art
-                        let sh_br = self.brush(rgba(0.0, 0.0, 0.0, 0.72));
                         let obr = self.brush(rgb_a(c2, 0.96));
-                        let l = 7.0f32;
+                        let l = 7.5f32;
                         self.d2d_ctx.DrawLine(pt(rect.x + 1.0, rect.y + 1.0), pt(rect.x + l + 1.0, rect.y + 1.0), sh_br, 2.2, None);
                         self.d2d_ctx.DrawLine(pt(rect.x + 1.0, rect.y + 1.0), pt(rect.x + 1.0, rect.y + l + 1.0), sh_br, 2.2, None);
-                        self.d2d_ctx.DrawLine(pt(rect.x, rect.y), pt(rect.x + l, rect.y), obr, 2.0, None);
-                        self.d2d_ctx.DrawLine(pt(rect.x, rect.y), pt(rect.x, rect.y + l), obr, 2.0, None);
-                        self.d2d_ctx.DrawLine(pt(rect.right(), rect.bottom()), pt(rect.right() - l, rect.bottom()), obr, 2.0, None);
-                        self.d2d_ctx.DrawLine(pt(rect.right(), rect.bottom()), pt(rect.right(), rect.bottom() - l), obr, 2.0, None);
+                        self.d2d_ctx.DrawLine(pt(rect.x, rect.y), pt(rect.x + l, rect.y), obr, 2.1, None);
+                        self.d2d_ctx.DrawLine(pt(rect.x, rect.y), pt(rect.x, rect.y + l), obr, 2.1, None);
+                        self.d2d_ctx.DrawLine(pt(rect.right(), rect.bottom()), pt(rect.right() - l, rect.bottom()), obr, 2.1, None);
+                        self.d2d_ctx.DrawLine(pt(rect.right(), rect.bottom()), pt(rect.right(), rect.bottom() - l), obr, 2.1, None);
+                        // Random Play VHS spine tab (two horizontal micro-stripes in c1 & c2 along top-right edge)
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(rect.right() - 11.5, rect.y + 2.6, 8.5, 2.0)),
+                            self.brush(rgb_a(c1, 0.95)),
+                        );
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(rect.right() - 8.5, rect.y + 5.6, 5.5, 1.8)),
+                            self.brush(rgb_a(c2, 0.95)),
+                        );
                     }
                 }
                 ArtStyle::StellarOrb => {

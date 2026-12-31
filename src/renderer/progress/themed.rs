@@ -81,7 +81,8 @@ impl GlassRenderer {
                     self.d2d_ctx.FillEllipse(&glint, self.brush(rgba(1.0, 0.97, 0.88, 0.95)));
                 }
                 ProgressStyle::ZzzHazard => {
-                    let rail_h = lerp(5.5, 7.5, ph);
+                    // ZZZ Combat Decibel Gauge (0–3000 dB)
+                    let rail_h = lerp(7.5, 9.5, ph);
                     let cy = layout.progress_hit.y + layout.progress_hit.h * 0.5;
                     let rail_rect = RectF::new(
                         layout.progress_rail.x,
@@ -89,49 +90,120 @@ impl GlassRenderer {
                         layout.progress_rail.w,
                         rail_h,
                     );
-                    self.d2d_ctx.FillRoundedRectangle(&rounded_rect(rail_rect, 2.0), self.brush(track_bg));
+                    let rail_rr = rounded_rect(rail_rect, 2.2);
+                    // Comic jet-black hard-shadow offset (+1.5, +1.5)
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(RectF::new(rail_rect.x + 1.5, rail_rect.y + 1.5, rail_rect.w, rail_rect.h), 2.2),
+                        self.brush(rgba(0.0, 0.0, 0.0, 0.62)),
+                    );
+                    self.d2d_ctx.FillRoundedRectangle(&rail_rr, self.brush(track_bg));
+                    // 3-tier Decibel dividers (1000 / 2000 dB)
+                    let div_br = self.brush(rgba(1.0, 1.0, 1.0, 0.24));
+                    for frac in [1.0f32 / 3.0, 2.0f32 / 3.0] {
+                        let dx = rail_rect.x + rail_rect.w * frac;
+                        self.d2d_ctx.DrawLine(
+                            pt(dx, rail_rect.y + 1.0),
+                            pt(dx, rail_rect.bottom() - 1.0),
+                            div_br,
+                            1.0,
+                            None,
+                        );
+                    }
+                    // Small c2 MAX terminal cap block on right end
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(RectF::new(rail_rect.right() - 4.0, rail_rect.y + 1.2, 3.2, rail_rect.h - 2.4), 1.0),
+                        self.brush(rgb_a(c2, 0.85)),
+                    );
                     if ratio > 0.002 {
                         let fill_w = (rail_rect.w * ratio).max(rail_h);
                         let fill_rect = RectF::new(rail_rect.x, rail_rect.y, fill_w, rail_h);
-                        self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill_rect, 2.0), self.brush(rgb_a(c1, 0.98)));
-                        // Slanted dark hazard notches along played bar
-                        let notch_br = self.brush(rgba(0.08, 0.08, 0.09, 0.55));
-                        let mut nx = fill_rect.x + 6.0;
-                        while nx < fill_rect.right() - 2.0 {
-                            self.d2d_ctx.DrawLine(
-                                pt(nx, fill_rect.y),
-                                pt(nx - 3.0, fill_rect.bottom()),
-                                notch_br,
-                                1.8,
-                                None,
-                            );
+                        let fill_rr = rounded_rect(fill_rect, 2.0);
+                        let stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.99) },
+                            D2D1_GRADIENT_STOP { position: 0.58, color: rgb_a(c1.lerp(c2, 0.42), 0.99) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                        ];
+                        if let Ok(lin) = self.create_linear_brush(
+                            pt(fill_rect.x, cy),
+                            pt(fill_rect.right(), cy),
+                            &stops,
+                        ) {
+                            self.d2d_ctx.FillRoundedRectangle(&fill_rr, &lin);
+                        } else {
+                            self.d2d_ctx.FillRoundedRectangle(&fill_rr, self.brush(rgb_a(c1, 0.98)));
+                        }
+                        // Animated scrolling slanted dark hazard stripes clamped inside fill_rect
+                        let t_now = ui.anim_epoch.elapsed().as_secs_f32();
+                        let shift = if ui.media.playing { (t_now * 16.0) % 9.0 } else { 0.0 };
+                        let slant = 3.6f32;
+                        let notch_br = self.brush(rgba(0.06, 0.06, 0.08, 0.52));
+                        let mut nx = fill_rect.x + shift;
+                        while nx < fill_rect.right() + slant {
+                            // Parametric line x(u) = nx - slant * u, u in [0, 1]
+                            let u_lo = ((nx - fill_rect.right()) / slant).max(0.0);
+                            let u_hi = ((nx - fill_rect.x) / slant).min(1.0);
+                            if u_hi > u_lo + 0.02 {
+                                self.d2d_ctx.DrawLine(
+                                    pt(nx - slant * u_lo, fill_rect.y + rail_h * u_lo),
+                                    pt(nx - slant * u_hi, fill_rect.y + rail_h * u_hi),
+                                    notch_br,
+                                    2.1,
+                                    None,
+                                );
+                            }
                             nx += 9.0;
                         }
+                        // Crisp upper white gloss highlight strip
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(fill_rect.x + 1.5, fill_rect.y + 1.1, (fill_rect.w - 3.0).max(0.0), 1.4)),
+                            self.brush(rgba(1.0, 1.0, 1.0, 0.36)),
+                        );
                     }
                     // Pitch-black outer housing border around full rail
                     self.d2d_ctx.DrawRoundedRectangle(
-                        &rounded_rect(rail_rect, 2.0),
-                        self.brush(rgba(0.0, 0.0, 0.0, 0.88)),
-                        1.2,
+                        &rail_rr,
+                        self.brush(rgba(0.0, 0.0, 0.0, 0.92)),
+                        1.35,
                         None,
                     );
-                    // Bold orange rectangular vertical needle block with warm glow & white center hairline
+                    // Slanted kinetic ZZZ parallelogram playhead with comic outline & white slash
                     let tx = rail_rect.x + rail_rect.w * ratio;
                     let rx_b = ui.audio_beat * ui.reactive_intensity();
-                    let th = lerp(10.5, 13.0, ph) + (1.6 * rx_b).min(2.2);
+                    let slant = 2.6f32;
+                    let pw = 5.6f32;
+                    let th = lerp(12.5, 15.0, ph) + (2.0 * rx_b).min(2.6);
+                    let hy = th * 0.5;
+                    // Reactive c2 glow halo
                     self.d2d_ctx.FillRoundedRectangle(
-                        &rounded_rect(RectF::new(tx - 4.2, cy - th * 0.5 - 1.2, 8.4, th + 2.4), 2.5),
-                        self.brush(rgb_a(c2, (0.20 + 0.26 * rx_b).min(0.52))),
+                        &rounded_rect(RectF::new(tx - pw * 0.5 - 3.2, cy - hy - 1.6, pw + 6.4, th + 3.2), 2.8),
+                        self.brush(rgb_a(c2, (0.24 + 0.28 * rx_b).min(0.56))),
                     );
-                    self.d2d_ctx.FillRectangle(
-                        &d2d_rect(RectF::new(tx - 2.25, cy - th * 0.5, 4.5, th)),
-                        self.brush(rgb_a(c2, 0.99)),
-                    );
+                    // Slightly larger black comic outline quad
+                    let ow = pw * 0.5 + 1.3;
+                    let oh = hy + 1.3;
+                    let os = slant + 0.45;
+                    let blk_br = self.brush(rgba(0.0, 0.0, 0.0, 0.96));
+                    let o_tl = pt(tx - ow + os, cy - oh);
+                    let o_tr = pt(tx + ow + os, cy - oh);
+                    let o_br = pt(tx + ow - os, cy + oh);
+                    let o_bl = pt(tx - ow - os, cy + oh);
+                    self.fill_triangle(&self.d2d_ctx, o_tl, o_tr, o_br, blk_br);
+                    self.fill_triangle(&self.d2d_ctx, o_tl, o_br, o_bl, blk_br);
+                    // Vivid c2 tilted quad core
+                    let cw = pw * 0.5;
+                    let core_br = self.brush(rgb_a(c2, 0.99));
+                    let c_tl = pt(tx - cw + slant, cy - hy);
+                    let c_tr = pt(tx + cw + slant, cy - hy);
+                    let c_br = pt(tx + cw - slant, cy + hy);
+                    let c_bl = pt(tx - cw - slant, cy + hy);
+                    self.fill_triangle(&self.d2d_ctx, c_tl, c_tr, c_br, core_br);
+                    self.fill_triangle(&self.d2d_ctx, c_tl, c_br, c_bl, core_br);
+                    // Tilted pure-white center slash line
                     self.d2d_ctx.DrawLine(
-                        pt(tx, cy - th * 0.5 + 1.0),
-                        pt(tx, cy + th * 0.5 - 1.0),
-                        self.brush(rgba(1.0, 1.0, 1.0, 0.88)),
-                        1.0,
+                        pt(tx + slant * 0.80, cy - hy + 1.5),
+                        pt(tx - slant * 0.80, cy + hy - 1.5),
+                        self.brush(rgba(1.0, 1.0, 1.0, 0.94)),
+                        1.2,
                         None,
                     );
                 }

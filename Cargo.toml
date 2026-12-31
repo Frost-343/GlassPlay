@@ -1,6 +1,6 @@
 [package]
 name = "glassplay"
-version = "2.9.5"
+version = "2.10.1"
 edition = "2021"
 description = "Ultra-lightweight native Direct2D Liquid Glass music widget for Windows"
 license = "GPL-3.0-only"

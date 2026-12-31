@@ -55,6 +55,25 @@ final class BgGamingRenderer {
                 for (float sy = dp(6.5f); sy < h; sy += dp(3.2f)) {
                     canvas.drawRect(dp(1f), sy, w - dp(1f), sy + dp(0.75f), fillPaint);
                 }
+                // 45° ZZZ comic halftone dot clusters in bottom-left & top-right corners
+                int htC1 = withAlpha(c1, 0.08f * texOp);
+                int htWh = rgba(255, 255, 255, 0.045f * texOp);
+                float htStep = dp(4.5f);
+                for (int r = 0; r < 4; r++) {
+                    int cnt = 4 - r;
+                    for (int ci = 0; ci < cnt; ci++) {
+                        float rad = Math.max(dp(0.5f), dp(1.15f - (r + ci) * 0.12f));
+                        fillPaint.setColor(((r + ci) % 2 == 0) ? htC1 : htWh);
+                        // Bottom-left cluster
+                        float lx = dp(7.5f) + ci * htStep + (r * 0.5f * htStep);
+                        float ly = h - dp(7.5f) - r * htStep * 0.85f;
+                        canvas.drawCircle(lx, ly, rad, fillPaint);
+                        // Top-right cluster
+                        float rx = w - dp(7.5f) - ci * htStep - (r * 0.5f * htStep);
+                        float ry = dp(9.5f) + r * htStep * 0.85f;
+                        canvas.drawCircle(rx, ry, rad, fillPaint);
+                    }
+                }
                 // 4 industrial Phillips corner bolts (corner-safe inset)
                 float bIns = Math.max(dp(5.5f), corner * 0.45f);
                 float[] bxs = new float[]{bIns, w - bIns};
@@ -72,21 +91,131 @@ final class BgGamingRenderer {
                 }
                 // Recessed CRT monitor screen framing Row 1 & street-punk bottom deck
                 if (mode == Mode.CARD) {
+                    // Subtle 3×2 HDD TV-Array watermark on right background
+                    float tvW = dp(8.2f), tvH = dp(5.8f), tvGap = dp(1.8f);
+                    float tvX0 = w - dp(36f);
+                    float tvY0 = Math.min(pBot + dp(3f), dTop - dp(17f));
+                    if (tvY0 > dp(15f)) {
+                        strokePaint.setStrokeWidth(dp(0.7f));
+                        int tvBase = rgba(242, 242, 250, 0.06f * texOp);
+                        int tvC1 = withAlpha(c1, 0.11f * texOp);
+                        int tvC2 = withAlpha(c2, 0.11f * texOp);
+                        for (int row = 0; row < 2; row++) {
+                            for (int col = 0; col < 3; col++) {
+                                int idx = row * 3 + col;
+                                float tx0 = tvX0 + col * (tvW + tvGap);
+                                float ty0 = tvY0 + row * (tvH + tvGap);
+                                tmpRect.set(tx0, ty0, tx0 + tvW, ty0 + tvH);
+                                strokePaint.setColor(idx == 1 ? tvC1 : (idx == 5 ? tvC2 : tvBase));
+                                canvas.drawRoundRect(tmpRect, dp(1.2f), dp(1.2f), strokePaint);
+                                if (idx == 1 || idx == 5) {
+                                    fillPaint.setColor(withAlpha(idx == 1 ? c1 : c2, 0.06f * texOp));
+                                    tmpRect.set(tx0 + dp(1.2f), ty0 + dp(1.2f), tx0 + tvW - dp(1.2f), ty0 + tvH - dp(1.2f));
+                                    canvas.drawRoundRect(tmpRect, dp(0.7f), dp(0.7f), fillPaint);
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 1 Random Play CRT Monitor Plaque with jet-black comic hard-shadow
+                    tmpRect.set(pLeft + dp(1.8f), pTop + dp(1.8f), w - dp(58f) + dp(1.8f), pBot + dp(1.8f));
+                    fillPaint.setColor(rgba(0, 0, 0, 0.72f));
+                    canvas.drawRoundRect(tmpRect, dp(4f), dp(4f), fillPaint);
+
                     tmpRect.set(pLeft, pTop, w - dp(58f), pBot);
-                    fillPaint.setColor(ctx.retintColor(rgba(8, 8, 10, Math.min(0.92f, 0.80f * panelOp)), lerpColor(Color.rgb(10, 10, 16), c1, 0.18f), 0.85f));
+                    fillPaint.setColor(ctx.retintColor(rgba(8, 8, 10, Math.min(0.92f, 0.82f * panelOp)), lerpColor(Color.rgb(10, 10, 16), c1, 0.18f), 0.85f));
                     canvas.drawRoundRect(tmpRect, dp(4f), dp(4f), fillPaint);
                     strokePaint.setStrokeWidth(dp(1.1f));
-                    strokePaint.setColor(withAlpha(c1, 0.78f));
+                    strokePaint.setColor(withAlpha(c1, 0.82f));
                     canvas.drawRoundRect(tmpRect, dp(4f), dp(4f), strokePaint);
+                    // 3 staggered VHS signal bars (▎▌▊) left of REC ● LED
+                    fillPaint.setColor(withAlpha(c1, 0.74f));
+                    for (int i = 0; i < 3; i++) {
+                        float bh = dp(2.0f + i * 1.2f);
+                        float bx = w - dp(74f) + i * dp(2.3f);
+                        float byBot = pTop + dp(6.8f);
+                        canvas.drawRect(bx, byBot - bh, bx + dp(1.4f), byBot, fillPaint);
+                    }
+
+                    // Eous / Bangboo #01 CRT Badge in safe top-right pocket (mirrors Mythic minimap)
+                    float mx = w - dp(28f), my = dp(31f), ms = dp(16f);
+                    float k = 16f / 18f;
+                    tmpRect.set(mx + dp(1.1f), my + dp(1.1f), mx + ms + dp(1.1f), my + ms + dp(1.1f));
+                    fillPaint.setColor(rgba(0, 0, 0, 0.72f));
+                    canvas.drawRoundRect(tmpRect, dp(3.1f), dp(3.1f), fillPaint);
+                    tmpRect.set(mx, my, mx + ms, my + ms);
+                    fillPaint.setColor(rgba(10, 10, 15, 0.92f));
+                    canvas.drawRoundRect(tmpRect, dp(3.1f), dp(3.1f), fillPaint);
+                    strokePaint.setStrokeWidth(dp(0.85f));
+                    strokePaint.setColor(withAlpha(c1, 0.82f));
+                    canvas.drawRoundRect(tmpRect, dp(3.1f), dp(3.1f), strokePaint);
+                    float bcx = mx + ms * 0.5f, bcy = my + ms * 0.58f;
+                    // Tilted black rabbit ears + acid-lime inner triangles
+                    fillPaint.setColor(rgba(23, 23, 28, 0.98f));
+                    iconPath.reset();
+                    iconPath.moveTo(bcx - dp(4.8f * k), bcy - dp(1.4f * k));
+                    iconPath.lineTo(bcx - dp(6.6f * k), my + dp(1.9f));
+                    iconPath.lineTo(bcx - dp(1.4f * k), bcy - dp(2.8f * k));
+                    iconPath.close();
+                    canvas.drawPath(iconPath, fillPaint);
+                    iconPath.reset();
+                    iconPath.moveTo(bcx + dp(4.8f * k), bcy - dp(1.4f * k));
+                    iconPath.lineTo(bcx + dp(6.6f * k), my + dp(1.9f));
+                    iconPath.lineTo(bcx + dp(1.4f * k), bcy - dp(2.8f * k));
+                    iconPath.close();
+                    canvas.drawPath(iconPath, fillPaint);
+                    fillPaint.setColor(withAlpha(c1, 0.86f));
+                    iconPath.reset();
+                    iconPath.moveTo(bcx - dp(4.1f * k), bcy - dp(2.1f * k));
+                    iconPath.lineTo(bcx - dp(5.4f * k), my + dp(3.2f));
+                    iconPath.lineTo(bcx - dp(2.5f * k), bcy - dp(3.0f * k));
+                    iconPath.close();
+                    canvas.drawPath(iconPath, fillPaint);
+                    iconPath.reset();
+                    iconPath.moveTo(bcx + dp(4.1f * k), bcy - dp(2.1f * k));
+                    iconPath.lineTo(bcx + dp(5.4f * k), my + dp(3.2f));
+                    iconPath.lineTo(bcx + dp(2.5f * k), bcy - dp(3.0f * k));
+                    iconPath.close();
+                    canvas.drawPath(iconPath, fillPaint);
+                    // Head visor oval + glowing c1 eyes + white glint + bold c2 scarf band
+                    tmpRect.set(bcx - dp(5.1f * k), bcy - dp(4.0f * k), bcx + dp(5.1f * k), bcy + dp(4.0f * k));
+                    fillPaint.setColor(rgba(5, 5, 8, 0.98f));
+                    canvas.drawOval(tmpRect, fillPaint);
+                    strokePaint.setStrokeWidth(dp(0.6f));
+                    strokePaint.setColor(rgba(72, 76, 86, 0.72f));
+                    canvas.drawOval(tmpRect, strokePaint);
+                    for (float exOff : new float[]{-dp(2.15f * k), dp(2.15f * k)}) {
+                        fillPaint.setColor(withAlpha(c1, 0.98f));
+                        tmpRect.set(bcx + exOff - dp(1.15f * k), bcy - dp(1.85f * k), bcx + exOff + dp(1.15f * k), bcy + dp(1.05f * k));
+                        canvas.drawOval(tmpRect, fillPaint);
+                        fillPaint.setColor(rgba(255, 255, 255, 0.92f));
+                        canvas.drawCircle(bcx + exOff - dp(0.35f * k), bcy - dp(0.95f * k), dp(0.42f * k), fillPaint);
+                    }
+                    tmpRect.set(bcx - dp(5.4f * k), my + ms - dp(4.3f * k), bcx + dp(5.4f * k), my + ms - dp(1.7f * k));
+                    fillPaint.setColor(withAlpha(c2, 0.96f));
+                    canvas.drawRoundRect(tmpRect, dp(1.0f), dp(1.0f), fillPaint);
+
+                    // Row 3 Street-Punk Control Deck with comic hard-shadow & decibel scale ticks
+                    tmpRect.set(dp(6f) + dp(1.8f), dTop + dp(1.8f), w - dp(6f) + dp(1.8f), dBot + dp(1.8f));
+                    fillPaint.setColor(rgba(0, 0, 0, 0.72f));
+                    canvas.drawRoundRect(tmpRect, dp(6f), dp(6f), fillPaint);
 
                     tmpRect.set(dp(6f), dTop, w - dp(6f), dBot);
-                    fillPaint.setColor(ctx.retintColor(rgba(23, 23, 26, Math.min(0.94f, 0.86f * panelOp)), lerpColor(Color.rgb(16, 16, 22), c2, 0.20f), 0.85f));
+                    fillPaint.setColor(ctx.retintColor(rgba(23, 23, 26, Math.min(0.94f, 0.88f * panelOp)), lerpColor(Color.rgb(16, 16, 22), c2, 0.20f), 0.85f));
                     canvas.drawRoundRect(tmpRect, dp(6f), dp(6f), fillPaint);
                     strokePaint.setStrokeWidth(dp(1.15f));
-                    strokePaint.setColor(withAlpha(c1, 0.68f));
+                    strokePaint.setColor(withAlpha(c1, 0.72f));
                     canvas.drawRoundRect(tmpRect, dp(6f), dp(6f), strokePaint);
+                    // Top decibel scale micro-ticks
+                    strokePaint.setStrokeWidth(dp(0.75f));
+                    strokePaint.setColor(withAlpha(c1, 0.38f));
+                    int di = 0;
+                    for (float dx = tmpRect.left + dp(10f); dx < tmpRect.right - dp(10f); dx += dp(7.5f), di++) {
+                        float thk = (di % 4 == 0) ? dp(2.4f) : dp(1.3f);
+                        canvas.drawLine(dx, tmpRect.top + dp(1.1f), dx, tmpRect.top + dp(1.1f) + thk, strokePaint);
+                    }
                     // 3 bold slanted chevron slashes (///) near bottom-right
-                    strokePaint.setColor(withAlpha(c2, 0.86f));
+                    strokePaint.setColor(withAlpha(c2, 0.90f));
                     strokePaint.setStrokeWidth(dp(1.8f));
                     for (int i = 0; i < 3; i++) {
                         float sx = tmpRect.right - dp(20f) + i * dp(5.5f);
@@ -520,9 +649,9 @@ final class BgGamingRenderer {
                         drawTri(canvas, sx, sy - sr, sx, sy + sr, sx + sr * 0.72f, sy, starCol);
                     }
                     // Upright square MLBB minimap in dedicated empty pocket below top-right Ghost/Settings buttons
-                    float ms = dp(18f);
-                    float mx = w - dp(29f);
-                    float my = dp(33f);
+                    float ms = dp(16f);
+                    float mx = w - dp(28f);
+                    float my = dp(31f);
                     tmpRect.set(mx, my, mx + ms, my + ms);
                     fillPaint.setColor(rgba(13, 13, 28, Math.min(0.92f, 0.76f * panelOp)));
                     canvas.drawRoundRect(tmpRect, dp(2.5f), dp(2.5f), fillPaint);

@@ -26,7 +26,7 @@ import static com.frost343.spotifyglass.overlay.OverlayDrawUtils.*;
  * and cached fonts for the modular overlay renderers.
  */
 public final class OverlayRenderContext {
-    public static final String VERSION_WATERMARK = "Frost_343 · v1.7.3";
+    public static final String VERSION_WATERMARK = "Frost_343 · v1.8.1";
 
     private static final Typeface TF_BOLD = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
 
@@ -122,11 +122,11 @@ public final class OverlayRenderContext {
     }
 
     public float cardDockBottomPx() {
-        return cardHPx() - dp(6f);
+        return cardHPx() - dp(5f);
     }
 
     public float cardDockTopPx() {
-        return cardDockBottomPx() - dp(34f);
+        return cardDockBottomPx() - dp(32f);
     }
 
     public float cardPlaqueTopPx() {
@@ -146,9 +146,9 @@ public final class OverlayRenderContext {
     }
 
     public float cardProgressCenterYPx() {
-        float topAreaBot = cardPlaqueBottomPx() + dp(3f);
-        float botAreaTop = cardDockTopPx() - dp(9f);
-        return (topAreaBot + botAreaTop) * 0.5f;
+        float topAreaBot = Math.max(cardPlaqueBottomPx(), dp(10f) + cardArtSizePx()) + dp(4.5f);
+        float botAreaTop = cardDockTopPx() - dp(9.5f);
+        return Math.max(topAreaBot + dp(4.5f), (topAreaBot + botAreaTop) * 0.5f);
     }
 
     // -------------------------------------------------------------------------

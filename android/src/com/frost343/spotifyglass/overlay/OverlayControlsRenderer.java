@@ -407,10 +407,23 @@ final class OverlayControlsRenderer {
                 strokePaint.setColor(bd);
                 c.drawRoundRect(rect, br, br, strokePaint);
             }
-            if (th.button == AppTheme.ButtonStyle.ZZZ_CHUNKY && isPlay) {
-                strokePaint.setStrokeWidth(dp(0.95f));
-                strokePaint.setColor(rgba(255, 255, 255, 0.48f));
-                c.drawLine(rect.left + dp(4.5f), rect.top + dp(1.4f), rect.right - dp(4.5f), rect.top + dp(1.4f), strokePaint);
+            if (th.button == AppTheme.ButtonStyle.ZZZ_CHUNKY) {
+                int c2 = effAccent2(th);
+                if (isPlay) {
+                    strokePaint.setStrokeWidth(dp(0.95f));
+                    strokePaint.setColor(rgba(255, 255, 255, 0.48f));
+                    c.drawLine(rect.left + dp(4.5f), rect.top + dp(1.4f), rect.right - dp(4.5f), rect.top + dp(1.4f), strokePaint);
+                    // Bold diagonal c2 corner racing slash at bottom-right
+                    drawTri(c,
+                            rect.right - dp(7.6f), rect.bottom - dp(1.1f),
+                            rect.right - dp(1.1f), rect.bottom - dp(7.6f),
+                            rect.right - dp(1.1f), rect.bottom - dp(1.1f),
+                            withAlpha(c2, 0.96f));
+                } else {
+                    // Tiny c2 corner indicator pip at bottom-right
+                    fillPaint.setColor(withAlpha(c2, 0.92f));
+                    c.drawRect(rect.right - dp(3.6f), rect.bottom - dp(3.6f), rect.right - dp(1.9f), rect.bottom - dp(1.9f), fillPaint);
+                }
             }
             if (th.button == AppTheme.ButtonStyle.STONE_BLOCK) {
                 if (isPlay) {

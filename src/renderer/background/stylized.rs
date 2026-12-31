@@ -581,6 +581,32 @@ impl GlassRenderer {
                         );
                         sy += 4.0;
                     }
+                    // 45° ZZZ comic halftone dot clusters in bottom-left & top-right corners
+                    {
+                        let ht_c1 = self.brush(rgb_a(c1, 0.08 * tex_op));
+                        let ht_wh = self.brush(rgba(1.0, 1.0, 1.0, 0.045 * tex_op));
+                        let step = 6.2f32;
+                        for r in 0..4 {
+                            let cnt = 4 - r;
+                            for c_i in 0..cnt {
+                                // Bottom-left cluster
+                                let lx = gx + 10.0 + c_i as f32 * step + (r as f32 * 0.5 * step);
+                                let ly = gh - 10.0 - r as f32 * step * 0.85;
+                                let rad = (1.55 - (r + c_i) as f32 * 0.16).max(0.65);
+                                self.d2d_ctx.FillEllipse(
+                                    &D2D1_ELLIPSE { point: pt(lx, ly), radiusX: rad, radiusY: rad },
+                                    if (r + c_i) % 2 == 0 { ht_c1 } else { ht_wh },
+                                );
+                                // Top-right cluster
+                                let rx = gx + gw - 10.0 - c_i as f32 * step - (r as f32 * 0.5 * step);
+                                let ry = 13.0 + r as f32 * step * 0.85;
+                                self.d2d_ctx.FillEllipse(
+                                    &D2D1_ELLIPSE { point: pt(rx, ry), radiusX: rad, radiusY: rad },
+                                    if (r + c_i) % 2 == 0 { ht_c1 } else { ht_wh },
+                                );
+                            }
+                        }
+                    }
                     // Bold top caution-tape banner (animated scrolling acid-lime hazard stripes + orange line)
                     let t_now = ui.anim_epoch.elapsed().as_secs_f32();
                     let tape_shift = if ui.media.playing { (t_now * 14.0) % 11.0 } else { 0.0 };
@@ -621,11 +647,42 @@ impl GlassRenderer {
                     // Recessed CRT monitor screen framing Row 1 & street-punk bottom control deck when expanded
                     if ui.expand_t > 0.20 {
                         let ba = smoothstep(0.20, 0.88, ui.expand_t);
+                        // Subtle 3×2 HDD TV-Array watermark on right background
+                        let tv_w = 11.5f32;
+                        let tv_h = 8.0f32;
+                        let tv_gap = 2.5f32;
+                        let tv_x0 = card_ox + f.card_w - 50.0;
+                        let tv_y0 = (f.plaque_rect.bottom() + 4.0).min(f.dock_y - 24.0);
+                        if tv_y0 > 20.0 {
+                            let tv_base = rgba(0.95, 0.95, 0.98, 0.06 * tex_op * ba);
+                            let tv_c1 = rgb_a(c1, 0.11 * tex_op * ba);
+                            let tv_c2 = rgb_a(c2, 0.11 * tex_op * ba);
+                            for row in 0..2 {
+                                for col in 0..3 {
+                                    let idx = row * 3 + col;
+                                    let tx0 = tv_x0 + col as f32 * (tv_w + tv_gap);
+                                    let ty0 = tv_y0 + row as f32 * (tv_h + tv_gap);
+                                    let trr = rounded_rect(RectF::new(tx0, ty0, tv_w, tv_h), 1.6);
+                                    let tc = if idx == 1 { tv_c1 } else if idx == 5 { tv_c2 } else { tv_base };
+                                    self.d2d_ctx.DrawRoundedRectangle(&trr, self.brush(tc), 0.9, None);
+                                    if idx == 1 || idx == 5 {
+                                        self.d2d_ctx.FillRoundedRectangle(
+                                            &rounded_rect(RectF::new(tx0 + 1.8, ty0 + 1.8, tv_w - 3.6, tv_h - 3.6), 1.0),
+                                            self.brush(rgb_a(if idx == 1 { c1 } else { c2 }, 0.06 * tex_op * ba)),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+
+                        // Row 1 Random Play CRT Monitor Plaque with jet-black comic hard-shadow
                         let crt = f.plaque_rect;
                         let crr = rounded_rect(crt, 5.0);
+                        let crt_sh = rounded_rect(RectF::new(crt.x + 2.5, crt.y + 2.5, crt.w, crt.h), 5.0);
+                        self.d2d_ctx.FillRoundedRectangle(&crt_sh, self.brush(rgba(0.0, 0.0, 0.0, 0.72 * ba)));
                         self.d2d_ctx.FillRoundedRectangle(
                             &crr,
-                            self.brush(rgba(0.03, 0.03, 0.04, (0.82 * panel_op * ba).min(0.96))),
+                            self.brush(rgba(0.03, 0.03, 0.04, (0.84 * panel_op * ba).min(0.96))),
                         );
                         // Inner phosphor top sheen (follows cover tint & pulses on bass hits)
                         let phosphor_boost = 0.06 + (0.09 * ui.audio_beat * ui.reactive_intensity()).min(0.14);
@@ -635,10 +692,20 @@ impl GlassRenderer {
                         );
                         self.d2d_ctx.DrawRoundedRectangle(
                             &crr,
-                            self.brush(rgb_a(c1, 0.82 * ba)),
+                            self.brush(rgb_a(c1, 0.84 * ba)),
                             1.4,
                             None,
                         );
+                        // 3 staggered VHS signal bars (▎▌▊) left of REC ● LED
+                        let vhs_br = self.brush(rgb_a(c1, 0.72 * ba));
+                        for i in 0..3 {
+                            let bh = 2.6 + i as f32 * 1.6;
+                            let bx = crt.right() - 21.0 + i as f32 * 3.0;
+                            self.d2d_ctx.FillRectangle(
+                                &d2d_rect(RectF::new(bx, crt.y + 9.4 - bh, 1.8, bh)),
+                                vhs_br,
+                            );
+                        }
                         // Blinking orange REC status LED with soft halo top-right of CRT screen
                         let rec_on = !ui.media.playing || ((t_now * 2.1).sin() > -0.25);
                         let rec_a = if rec_on { 0.96 } else { 0.26 };
@@ -651,18 +718,79 @@ impl GlassRenderer {
                         let rec = D2D1_ELLIPSE { point: pt(crt.right() - 7.0, crt.y + 7.0), radiusX: 2.0, radiusY: 2.0 };
                         self.d2d_ctx.FillEllipse(&rec, self.brush(rgb_a(c2, rec_a * ba)));
 
+                        // Eous / Bangboo #01 CRT Badge in safe top-right pocket (mirrors Mythic minimap)
+                        let mx = card_ox + f.card_w - 71.0;
+                        let my = 42.0f32;
+                        let ms = 25.0f32;
+                        let bsh = rounded_rect(RectF::new(mx + 1.5, my + 1.5, ms, ms), 5.0);
+                        let brect = RectF::new(mx, my, ms, ms);
+                        let brr_b = rounded_rect(brect, 5.0);
+                        self.d2d_ctx.FillRoundedRectangle(&bsh, self.brush(rgba(0.0, 0.0, 0.0, 0.72 * ba)));
+                        self.d2d_ctx.FillRoundedRectangle(&brr_b, self.brush(rgba(0.04, 0.04, 0.06, 0.92 * ba)));
+                        self.d2d_ctx.DrawRoundedRectangle(&brr_b, self.brush(rgb_a(c1, 0.80 * ba)), 1.15, None);
+                        // Tilted black rabbit ears with acid-lime inner accents
+                        let ear_bg = self.brush(rgba(0.09, 0.09, 0.11, 0.98 * ba));
+                        let ear_in = self.brush(rgb_a(c1, 0.85 * ba));
+                        let bcx = mx + ms * 0.5;
+                        let bcy = my + ms * 0.58;
+                        self.fill_triangle(&self.d2d_ctx, pt(bcx - 7.0, bcy - 2.0), pt(bcx - 9.5, my + 3.0), pt(bcx - 2.0, bcy - 4.0), ear_bg);
+                        self.fill_triangle(&self.d2d_ctx, pt(bcx + 7.0, bcy - 2.0), pt(bcx + 9.5, my + 3.0), pt(bcx + 2.0, bcy - 4.0), ear_bg);
+                        self.fill_triangle(&self.d2d_ctx, pt(bcx - 6.0, bcy - 3.0), pt(bcx - 7.8, my + 5.2), pt(bcx - 3.6, bcy - 4.4), ear_in);
+                        self.fill_triangle(&self.d2d_ctx, pt(bcx + 6.0, bcy - 3.0), pt(bcx + 7.8, my + 5.2), pt(bcx + 3.6, bcy - 4.4), ear_in);
+                        // Black Bangboo head visor ellipse + bold orange scarf/collar band
+                        self.d2d_ctx.FillEllipse(
+                            &D2D1_ELLIPSE { point: pt(bcx, bcy), radiusX: 7.4, radiusY: 5.8 },
+                            self.brush(rgba(0.02, 0.02, 0.03, 0.98 * ba)),
+                        );
+                        self.d2d_ctx.DrawEllipse(
+                            &D2D1_ELLIPSE { point: pt(bcx, bcy), radiusX: 7.4, radiusY: 5.8 },
+                            self.brush(rgba(0.28, 0.30, 0.34, 0.72 * ba)),
+                            0.8,
+                            None,
+                        );
+                        // 2 glowing c1 CRT eyes with crisp white glint
+                        let eye_br = self.brush(rgb_a(c1, 0.98 * ba));
+                        let glint_br = self.brush(rgba(1.0, 1.0, 1.0, 0.92 * ba));
+                        for ex_off in [-3.1f32, 3.1f32] {
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(bcx + ex_off, bcy - 0.6), radiusX: 1.7, radiusY: 2.1 },
+                                eye_br,
+                            );
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(bcx + ex_off - 0.5, bcy - 1.3), radiusX: 0.6, radiusY: 0.6 },
+                                glint_br,
+                            );
+                        }
+                        self.d2d_ctx.FillRoundedRectangle(
+                            &rounded_rect(RectF::new(bcx - 7.8, my + ms - 6.2, 15.6, 3.8), 1.6),
+                            self.brush(rgb_a(c2, 0.96 * ba)),
+                        );
+
+                        // Row 3 Street-Punk Control Deck with hard-shadow & decibel scale micro-ticks
                         let bar = RectF::new(card_ox + 8.0, f.dock_y, f.card_w - 16.0, f.dock_h);
                         let brr = rounded_rect(bar, 8.0);
+                        let bar_sh = rounded_rect(RectF::new(bar.x + 2.5, bar.y + 2.5, bar.w, bar.h), 8.0);
+                        self.d2d_ctx.FillRoundedRectangle(&bar_sh, self.brush(rgba(0.0, 0.0, 0.0, 0.72 * ba)));
                         self.d2d_ctx.FillRoundedRectangle(
                             &brr,
-                            self.brush(rgba(0.09, 0.09, 0.10, (0.86 * panel_op * ba).min(0.96))),
+                            self.brush(rgba(0.09, 0.09, 0.10, (0.88 * panel_op * ba).min(0.96))),
                         );
                         self.d2d_ctx.DrawRoundedRectangle(
                             &brr,
-                            self.brush(rgb_a(c1, 0.72 * ba)),
+                            self.brush(rgb_a(c1, 0.74 * ba)),
                             1.5,
                             None,
                         );
+                        // Top decibel scale micro-ticks along dock upper rim
+                        let db_br = self.brush(rgb_a(c1, 0.38 * ba));
+                        let mut dx = bar.x + 14.0;
+                        let mut di = 0u32;
+                        while dx < bar.right() - 14.0 {
+                            let th = if di % 4 == 0 { 3.2 } else { 1.8 };
+                            self.d2d_ctx.DrawLine(pt(dx, bar.y + 1.5), pt(dx, bar.y + 1.5 + th), db_br, 0.9, None);
+                            dx += 10.0;
+                            di += 1;
+                        }
                         // Subtle top metallic bevel inside dock
                         self.d2d_ctx.DrawLine(
                             pt(bar.x + 10.0, bar.y + 1.0),
@@ -672,7 +800,7 @@ impl GlassRenderer {
                             None,
                         );
                         // 3 bold slanted orange chevron slashes (///) near bottom-right
-                        let sl_br = self.brush(rgb_a(c2, 0.88 * ba));
+                        let sl_br = self.brush(rgb_a(c2, 0.90 * ba));
                         for i in 0..3 {
                             let sx = bar.right() - 28.0 + i as f32 * 7.5;
                             self.d2d_ctx.DrawLine(

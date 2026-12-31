@@ -327,37 +327,59 @@ final class OverlayArtworkRenderer {
                 c.drawCircle(cx, cy, dp(1.3f), fillPaint);
             }
         } else if (th.art == AppTheme.ArtStyle.ZZZ_TAPE) {
+            int c1 = effAccent1(th);
             int c2 = effAccent2(th);
             if (isCircle) {
                 float cx = rect.centerX();
                 float cy = rect.centerY();
                 strokePaint.setShader(null);
                 strokePaint.setStrokeWidth(dp(0.95f));
-                strokePaint.setColor(rgba(0, 0, 0, 0.42f));
+                strokePaint.setColor(rgba(0, 0, 0, 0.44f));
                 c.drawCircle(cx, cy, rect.width() * 0.36f, strokePaint);
                 double baseA = media.playing ? ((SystemClock.elapsedRealtime() - animStartMs) * 0.0022) : 0.0;
-                strokePaint.setColor(withAlpha(c2, 0.94f));
-                strokePaint.setStrokeWidth(dp(1.4f));
+                // Subtle outer notched kinetic Drive-Disc ring
+                float rOut = rect.width() * 0.47f;
+                strokePaint.setColor(withAlpha(c1, 0.55f));
+                strokePaint.setStrokeWidth(dp(0.9f));
+                for (int i = 0; i < 8; i++) {
+                    double a = baseA * 0.5 + i * (2.0 * Math.PI / 8.0);
+                    c.drawLine(cx + (float) Math.cos(a) * (rOut - dp(1.6f)), cy + (float) Math.sin(a) * (rOut - dp(1.6f)),
+                            cx + (float) Math.cos(a) * rOut, cy + (float) Math.sin(a) * rOut, strokePaint);
+                }
+                strokePaint.setColor(withAlpha(c2, 0.95f));
+                strokePaint.setStrokeWidth(dp(1.45f));
                 for (int i = 0; i < 3; i++) {
                     double a = baseA + i * (2.0 * Math.PI / 3.0);
                     c.drawLine(cx + (float) Math.cos(a) * dp(3.4f), cy + (float) Math.sin(a) * dp(3.4f),
                             cx + (float) Math.cos(a) * (rect.width() * 0.34f), cy + (float) Math.sin(a) * (rect.height() * 0.34f), strokePaint);
                 }
                 strokePaint.setStrokeWidth(dp(1.35f));
-                strokePaint.setColor(withAlpha(effAccent1(th), 0.95f));
+                strokePaint.setColor(withAlpha(c1, 0.95f));
                 c.drawCircle(cx, cy, dp(3.3f), strokePaint);
                 fillPaint.setShader(null);
                 fillPaint.setColor(rgba(15, 15, 18, 0.96f));
                 c.drawCircle(cx, cy, dp(1.4f), fillPaint);
             } else {
+                // Jet-black comic hard-shadow along right & bottom edges
+                fillPaint.setShader(null);
+                fillPaint.setColor(rgba(0, 0, 0, 0.80f));
+                float sh = dp(1.7f);
+                c.drawRect(rect.right, rect.top + sh, rect.right + sh, rect.bottom + sh, fillPaint);
+                c.drawRect(rect.left + sh, rect.bottom, rect.right + sh, rect.bottom + sh, fillPaint);
+                // Bold orange L-brackets with dark shadow
                 strokePaint.setShader(null);
-                strokePaint.setStrokeWidth(dp(1.4f));
-                strokePaint.setColor(withAlpha(c2, 0.95f));
-                float tk = dp(4.5f);
+                strokePaint.setStrokeWidth(dp(1.5f));
+                strokePaint.setColor(withAlpha(c2, 0.96f));
+                float tk = dp(5.2f);
                 c.drawLine(rect.left, rect.top, rect.left + tk, rect.top, strokePaint);
                 c.drawLine(rect.left, rect.top, rect.left, rect.top + tk, strokePaint);
                 c.drawLine(rect.right, rect.bottom, rect.right - tk, rect.bottom, strokePaint);
                 c.drawLine(rect.right, rect.bottom, rect.right, rect.bottom - tk, strokePaint);
+                // Random Play VHS spine tab (two horizontal micro-stripes in c1 & c2 along top-right)
+                fillPaint.setColor(withAlpha(c1, 0.95f));
+                c.drawRect(rect.right - dp(8.2f), rect.top + dp(2.0f), rect.right - dp(2.0f), rect.top + dp(3.5f), fillPaint);
+                fillPaint.setColor(withAlpha(c2, 0.95f));
+                c.drawRect(rect.right - dp(6.0f), rect.top + dp(4.3f), rect.right - dp(2.0f), rect.top + dp(5.6f), fillPaint);
             }
         } else if (th.art == AppTheme.ArtStyle.STELLAR_ORB) {
             int c2 = effAccent2(th);

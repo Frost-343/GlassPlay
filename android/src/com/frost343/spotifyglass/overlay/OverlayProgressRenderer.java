@@ -374,35 +374,111 @@ final class OverlayProgressRenderer {
                 break;
             }
             case ZZZ_HAZARD: {
-                float railH = dp(4.4f);
-                tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.right, rcy + railH * 0.5f);
-                c.drawRoundRect(tmpRect, dp(1.5f), dp(1.5f), fillPaintWith(railBg));
+                // ZZZ Combat Decibel Gauge (0–3000 dB)
+                float railH = dp(6.2f);
+                float rTop = rcy - railH * 0.5f;
+                float rBot = rcy + railH * 0.5f;
+                // Comic jet-black hard-shadow offset (+1.2, +1.2)
+                tmpRect.set(rProgress.left + dp(1.2f), rTop + dp(1.2f), rProgress.right + dp(1.2f), rBot + dp(1.2f));
+                c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), fillPaintWith(rgba(0, 0, 0, 0.62f)));
+                tmpRect.set(rProgress.left, rTop, rProgress.right, rBot);
+                c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), fillPaintWith(railBg));
+                // 3-tier Decibel dividers (1000 / 2000 dB)
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(dp(0.85f));
+                strokePaint.setColor(rgba(255, 255, 255, 0.24f));
+                for (int ti = 1; ti <= 2; ti++) {
+                    float dx = rProgress.left + rProgress.width() * (ti / 3f);
+                    c.drawLine(dx, rTop + dp(0.8f), dx, rBot - dp(0.8f), strokePaint);
+                }
+                // Small c2 MAX terminal cap block on right end
+                tmpRect.set(rProgress.right - dp(3.1f), rTop + dp(0.9f), rProgress.right - dp(0.7f), rBot - dp(0.9f));
+                c.drawRoundRect(tmpRect, dp(0.7f), dp(0.7f), fillPaintWith(withAlpha(c2, 0.85f)));
                 if (ratio > 0.002f) {
                     float fw = Math.max(railH, rProgress.width() * ratio);
-                    tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.left + fw, rcy + railH * 0.5f);
-                    c.drawRoundRect(tmpRect, dp(1.5f), dp(1.5f), fillPaintWith(withAlpha(c1, 0.98f)));
+                    tmpRect.set(rProgress.left, rTop, rProgress.left + fw, rBot);
+                    int startCol = withAlpha(c1, 0.99f);
+                    int endCol = withAlpha(c2, 0.99f);
+                    if (cachedProgShader == null || cachedProgStyle != AppTheme.ProgressStyle.ZZZ_HAZARD
+                            || Math.abs(fw - cachedProgW) > 1.0f
+                            || startCol != cachedProgStart || endCol != cachedProgEnd) {
+                        cachedProgStyle = AppTheme.ProgressStyle.ZZZ_HAZARD;
+                        cachedProgW = fw;
+                        cachedProgStart = startCol;
+                        cachedProgEnd = endCol;
+                        cachedProgShader = new LinearGradient(
+                                tmpRect.left, 0f, tmpRect.right, 0f,
+                                startCol, endCol, Shader.TileMode.CLAMP
+                        );
+                    }
+                    fillPaint.setShader(cachedProgShader);
+                    c.drawRoundRect(tmpRect, dp(1.6f), dp(1.6f), fillPaint);
+                    fillPaint.setShader(null);
+                    // Animated scrolling slanted dark hazard stripes clamped inside fill rect (zero clipPath)
+                    float period = dp(7.0f);
+                    float shift = media.playing
+                            ? (((SystemClock.elapsedRealtime() - animStartMs) * 0.001f * dp(12.5f)) % period)
+                            : 0f;
+                    float slant = dp(2.8f);
                     strokePaint.setShader(null);
-                    strokePaint.setStrokeWidth(dp(1.4f));
-                    strokePaint.setColor(rgba(20, 20, 22, 0.55f));
-                    for (float nx = tmpRect.left + dp(4.5f); nx < tmpRect.right - dp(1.5f); nx += dp(7f)) {
-                        c.drawLine(nx, tmpRect.top, nx - dp(2.4f), tmpRect.bottom, strokePaint);
+                    strokePaint.setStrokeWidth(dp(1.6f));
+                    strokePaint.setColor(rgba(16, 16, 20, 0.52f));
+                    for (float nx = tmpRect.left + shift; nx < tmpRect.right + slant; nx += period) {
+                        float uLo = Math.max(0f, (nx - tmpRect.right) / slant);
+                        float uHi = Math.min(1f, (nx - tmpRect.left) / slant);
+                        if (uHi > uLo + 0.02f) {
+                            c.drawLine(
+                                    nx - slant * uLo, rTop + railH * uLo,
+                                    nx - slant * uHi, rTop + railH * uHi,
+                                    strokePaint
+                            );
+                        }
+                    }
+                    // Crisp upper white gloss highlight strip
+                    if (fw > dp(2.5f)) {
+                        c.drawRect(tmpRect.left + dp(1.2f), rTop + dp(0.85f),
+                                tmpRect.right - dp(1.2f), rTop + dp(1.85f),
+                                fillPaintWith(rgba(255, 255, 255, 0.36f)));
                     }
                 }
                 // Pitch-black outer housing border
-                tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.right, rcy + railH * 0.5f);
+                tmpRect.set(rProgress.left, rTop, rProgress.right, rBot);
                 strokePaint.setShader(null);
-                strokePaint.setStrokeWidth(dp(1.0f));
-                strokePaint.setColor(rgba(0, 0, 0, 0.88f));
-                c.drawRoundRect(tmpRect, dp(1.5f), dp(1.5f), strokePaint);
-                // Vertical glowing orange needle
+                strokePaint.setStrokeWidth(dp(1.1f));
+                strokePaint.setColor(rgba(0, 0, 0, 0.92f));
+                c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), strokePaint);
+                // Slanted kinetic ZZZ parallelogram playhead with comic outline & white slash
                 float txDot = rProgress.left + rProgress.width() * ratio;
-                fillPaint.setColor(withAlpha(c2, 0.30f));
-                c.drawRoundRect(txDot - dp(3.4f), rcy - dp(5.4f), txDot + dp(3.4f), rcy + dp(5.4f), dp(1.5f), dp(1.5f), fillPaint);
+                float slant = dp(2.0f);
+                float pw = dp(2.2f);
+                float hy = dp(5.4f);
+                // Glow halo
+                fillPaint.setColor(withAlpha(c2, 0.28f));
+                c.drawRoundRect(txDot - pw - dp(2.4f), rcy - hy - dp(1.2f),
+                        txDot + pw + dp(2.4f), rcy + hy + dp(1.2f), dp(2.0f), dp(2.0f), fillPaint);
+                // Black comic outline quad
+                float ow = pw + dp(0.95f), oh = hy + dp(0.95f), os = slant + dp(0.35f);
+                iconPath.reset();
+                iconPath.moveTo(txDot - ow + os, rcy - oh);
+                iconPath.lineTo(txDot + ow + os, rcy - oh);
+                iconPath.lineTo(txDot + ow - os, rcy + oh);
+                iconPath.lineTo(txDot - ow - os, rcy + oh);
+                iconPath.close();
+                fillPaint.setColor(rgba(0, 0, 0, 0.96f));
+                c.drawPath(iconPath, fillPaint);
+                // Vivid c2 core quad
+                iconPath.reset();
+                iconPath.moveTo(txDot - pw + slant, rcy - hy);
+                iconPath.lineTo(txDot + pw + slant, rcy - hy);
+                iconPath.lineTo(txDot + pw - slant, rcy + hy);
+                iconPath.lineTo(txDot - pw - slant, rcy + hy);
+                iconPath.close();
                 fillPaint.setColor(withAlpha(c2, 0.99f));
-                c.drawRect(txDot - dp(1.7f), rcy - dp(4.5f), txDot + dp(1.7f), rcy + dp(4.5f), fillPaint);
-                strokePaint.setStrokeWidth(dp(0.8f));
-                strokePaint.setColor(rgba(255, 255, 255, 0.88f));
-                c.drawLine(txDot, rcy - dp(3.7f), txDot, rcy + dp(3.7f), strokePaint);
+                c.drawPath(iconPath, fillPaint);
+                // Tilted pure-white center slash line
+                strokePaint.setStrokeWidth(dp(0.9f));
+                strokePaint.setColor(rgba(255, 255, 255, 0.94f));
+                c.drawLine(txDot + slant * 0.8f, rcy - hy + dp(1.1f), txDot - slant * 0.8f, rcy + hy - dp(1.1f), strokePaint);
                 break;
             }
             case WARP_TRAIL: {
@@ -799,15 +875,55 @@ final class OverlayProgressRenderer {
                 break;
             }
             case ZZZ_HAZARD: {
-                float h = dp(2.0f);
-                tmpRect.set(left, cy - h * 0.5f, right, cy + h * 0.5f);
-                c.drawRoundRect(tmpRect, dp(0.7f), dp(0.7f), fillPaintWith(withAlpha(railBg, 0.55f)));
-                if (ratio > 0.005f) {
-                    tmpRect.set(left, cy - h * 0.5f, Math.max(left + dp(2f), fillX), cy + h * 0.5f);
-                    c.drawRoundRect(tmpRect, dp(0.7f), dp(0.7f), fillPaintWith(withAlpha(c1, 0.96f)));
-                    fillPaint.setColor(withAlpha(c2, 0.98f));
-                    c.drawRect(fillX - dp(1.0f), cy - dp(1.7f), fillX + dp(1.0f), cy + dp(1.7f), fillPaint);
+                // Mini ZZZ Combat Decibel Gauge for Pill (zero shader allocs per frame)
+                float h = dp(2.3f);
+                float rTop = cy - h * 0.5f;
+                float rBot = cy + h * 0.5f;
+                tmpRect.set(left, rTop, right, rBot);
+                c.drawRoundRect(tmpRect, dp(0.8f), dp(0.8f), fillPaintWith(withAlpha(railBg, 0.65f)));
+                // Subtle 33%/66% tier ticks
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(dp(0.6f));
+                strokePaint.setColor(rgba(255, 255, 255, 0.28f));
+                for (int ti = 1; ti <= 2; ti++) {
+                    float dx = left + w * (ti / 3f);
+                    c.drawLine(dx, rTop + dp(0.25f), dx, rBot - dp(0.25f), strokePaint);
                 }
+                if (ratio > 0.005f) {
+                    float fw = Math.max(dp(2.2f), w * ratio);
+                    tmpRect.set(left, rTop, left + fw, rBot);
+                    fillPaint.setShader(getPillGradient(left, fw, withAlpha(c1, 0.99f), withAlpha(c2, 0.99f)));
+                    c.drawRoundRect(tmpRect, dp(0.8f), dp(0.8f), fillPaint);
+                    fillPaint.setShader(null);
+                    float slant = dp(1.6f);
+                    strokePaint.setStrokeWidth(dp(0.95f));
+                    strokePaint.setColor(rgba(15, 15, 18, 0.56f));
+                    for (float nx = left + dp(2.5f); nx < tmpRect.right + slant; nx += dp(5.2f)) {
+                        float uLo = Math.max(0f, (nx - tmpRect.right) / slant);
+                        float uHi = Math.min(1f, (nx - left) / slant);
+                        if (uHi > uLo + 0.05f) {
+                            c.drawLine(nx - slant * uLo, rTop + h * uLo, nx - slant * uHi, rTop + h * uHi, strokePaint);
+                        }
+                    }
+                }
+                tmpRect.set(left, rTop, right, rBot);
+                strokePaint.setStrokeWidth(dp(0.7f));
+                strokePaint.setColor(rgba(0, 0, 0, 0.88f));
+                c.drawRoundRect(tmpRect, dp(0.8f), dp(0.8f), strokePaint);
+                // Slanted kinetic c2 + white core spark tip
+                float sl = dp(1.0f), pw = dp(1.2f), hy = dp(2.2f);
+                final Path iconPath = ctx.iconPath;
+                iconPath.reset();
+                iconPath.moveTo(fillX - pw + sl, cy - hy);
+                iconPath.lineTo(fillX + pw + sl, cy - hy);
+                iconPath.lineTo(fillX + pw - sl, cy + hy);
+                iconPath.lineTo(fillX - pw - sl, cy + hy);
+                iconPath.close();
+                fillPaint.setColor(withAlpha(c2, 0.99f));
+                c.drawPath(iconPath, fillPaint);
+                strokePaint.setStrokeWidth(dp(0.65f));
+                strokePaint.setColor(rgba(255, 255, 255, 0.92f));
+                c.drawLine(fillX + sl * 0.75f, cy - hy + dp(0.55f), fillX - sl * 0.75f, cy + hy - dp(0.55f), strokePaint);
                 break;
             }
             case VOCALOID_PITCH: {

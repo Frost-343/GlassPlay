@@ -231,19 +231,26 @@ public final class OverlayChromeRenderer {
                 break;
             }
             case ZZZ_BLOCKS: {
+                // 4 stacked segmented ZZZ Decibel LED blocks with floating orange peak caps
+                float segH = dp(1.55f);
+                float segStep = dp(2.35f);
                 for (int i = 0; i < 4; i++) {
                     float lvl = media.playing
                             ? (0.5f + 0.5f * (float) Math.sin(t * (6.8 + i * 1.1) + i * 1.5))
                             : 0.15f;
-                    float bh = dp(2.6f + 7.2f * lvl);
+                    float bh = dp(2.4f + 7.2f * lvl);
                     float bx = eqLeft + i * dp(3.3f);
-                    float by = eqBottom - bh;
+                    int segs = Math.max(1, (int) Math.ceil(bh / segStep));
                     fillPaint.setColor(eqCol);
-                    tmpRect.set(bx, by, bx + dp(2.3f), eqBottom);
-                    c.drawRoundRect(tmpRect, dp(0.6f), dp(0.6f), fillPaint);
-                    if (lvl > 0.68f) {
+                    for (int s = 0; s < segs; s++) {
+                        float sy = eqBottom - (s + 1) * segStep + (segStep - segH);
+                        if (sy < eqBottom - dp(10.5f)) break;
+                        c.drawRect(bx, sy, bx + dp(2.3f), sy + segH, fillPaint);
+                    }
+                    if (lvl > 0.65f) {
+                        float py = Math.max(eqBottom - dp(10.8f), eqBottom - bh - dp(1.6f));
                         fillPaint.setColor(withAlpha(c2, 0.98f));
-                        c.drawRect(bx, by, bx + dp(2.3f), by + dp(2.1f), fillPaint);
+                        c.drawRect(bx, py, bx + dp(2.3f), py + segH, fillPaint);
                     }
                 }
                 break;
