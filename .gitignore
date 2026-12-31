@@ -5,6 +5,7 @@
 
 # Local build artifacts & signing certificates
 /build/
+/sign.ps1
 *.exe
 *.dll
 *.pdb

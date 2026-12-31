@@ -133,10 +133,6 @@ Requiere **Rust** (toolchain MSVC) y **Windows SDK**.
 
 ```powershell
 cargo build --release
-
-# Firma local opcional con SHA-256
-.\sign.ps1
-
 .\target\release\glassplay.exe
 ```
 
@@ -182,7 +178,6 @@ GlassPlay/
 │       └── progress/                   20 barras temáticas y micro-espectro en vivo
 ├── assets/                             Banners y diagramas SVG, ícono (.ico/.png/.rgba) y fuentes OFL 1.1
 ├── Cargo.toml / build.rs               Dependencias puras y recursos incrustados Windows
-├── sign.ps1                            Firma local opcional SHA-256
 └── android/                            Edición Android (Java puro, sin Gradle)
     ├── AndroidManifest.xml             v1.7.3 (versionCode 15) y <queries> universales
     ├── build.ps1                       aapt2 -> javac -> d8 -> zipalign -> apksigner
