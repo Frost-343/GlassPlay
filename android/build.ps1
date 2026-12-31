@@ -64,13 +64,25 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign fallo" }
 
 Write-Host "[6/6] Firmando y verificando APK..." -ForegroundColor Cyan
 $ks = Join-Path $buildDir 'frost343.jks'
+$ksPassFile = Join-Path $buildDir 'keystore.pass'
+$ksPass = $env:GLASSPLAY_KEYSTORE_PASS
+if ([string]::IsNullOrWhiteSpace($ksPass) -and (Test-Path $ksPassFile)) {
+    $ksPass = (Get-Content -Raw $ksPassFile).Trim()
+}
+if ([string]::IsNullOrWhiteSpace($ksPass)) {
+    if (Test-Path $ks) {
+        throw "Define GLASSPLAY_KEYSTORE_PASS o guarda la clave local en $ksPassFile (ignorado por Git)."
+    }
+    $ksPass = [Guid]::NewGuid().ToString('N')
+    Set-Content -Path $ksPassFile -Value $ksPass -NoNewline
+}
 if (-not (Test-Path $ks)) {
-    & keytool -genkeypair -keystore $ks -storepass frost343pass -keypass frost343pass -alias frost343 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Frost_343, O=SpotifyGlass, C=US"
+    & keytool -genkeypair -keystore $ks -storepass $ksPass -keypass $ksPass -alias frost343 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Frost_343, O=GlassPlay, C=US"
     if ($LASTEXITCODE -ne 0) { throw "keytool fallo" }
 }
 
 $outApk = Join-Path $distDir 'GlassPlay-v1.7.3.apk'
-& $apksigner sign --ks $ks --ks-pass pass:frost343pass --key-pass pass:frost343pass --out $outApk "$buildDir\aligned.apk"
+& $apksigner sign --ks $ks --ks-pass "pass:$ksPass" --key-pass "pass:$ksPass" --out $outApk "$buildDir\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign fallo" }
 
 & $apksigner verify --verbose $outApk

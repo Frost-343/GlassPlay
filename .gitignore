@@ -16,6 +16,11 @@
 *.p12
 *.jks
 *.keystore
+*.pass
+*.key
+*.pem
+.env
+.env.*
 
 # Logs & OS files
 *.log
