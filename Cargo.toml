@@ -3,7 +3,7 @@ name = "glassplay"
 version = "2.9.5"
 edition = "2021"
 description = "Ultra-lightweight native Direct2D Liquid Glass music widget for Windows"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 tray-icon = "0.19"
