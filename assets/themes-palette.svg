@@ -24,7 +24,7 @@
     <rect width="176" height="66" rx="16" fill="#141824" stroke="#ffffff" stroke-opacity="0.20" stroke-width="1"/>
     <circle cx="24" cy="26" r="10" fill="#10b981"/>
     <text x="42" y="25" font-family="Segoe UI, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#f8fafc">Oscuro</text>
-    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#94a3b8">Liquid Glass</text>
+    <text x="42" y="39" font-family="Segoe UI, Inter, sans-serif" font-size="9.5" fill="#94a3b8">Cristal Oscuro</text>
     <rect x="16" y="51" width="144" height="4" rx="2" fill="#ffffff" fill-opacity="0.12"/>
     <rect x="16" y="51" width="102" height="4" rx="2" fill="#10b981"/>
   </g>

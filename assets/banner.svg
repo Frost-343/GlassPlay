@@ -83,7 +83,7 @@
     <!-- Eyebrow tag -->
     <rect x="0" y="0" width="184" height="24" rx="12" fill="#10b981" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.32" stroke-width="1"/>
     <circle cx="14" cy="12" r="3.2" fill="#34d399"/>
-    <text x="26" y="16" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="11" font-weight="600" fill="#a7f3d0" letter-spacing="1.1">LIQUID GLASS OVERLAY</text>
+    <text x="26" y="16" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="11" font-weight="600" fill="#a7f3d0" letter-spacing="1.1">FROSTED GLASS OVERLAY</text>
 
     <!-- Main wordmark -->
     <text x="0" y="84" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="60" font-weight="800" fill="#f8fafc" letter-spacing="-1.4">GlassPlay</text>
@@ -110,7 +110,7 @@
     </g>
   </g>
 
-  <!-- RIGHT: Floating Liquid Glass UI Showcase (Pill + Expanded Card) -->
+  <!-- RIGHT: Floating Translucent Glass UI Showcase (Pill + Expanded Card) -->
   <!-- 1. Floating Pill (top right) -->
   <g transform="translate(760, 44)" filter="url(#cardShadow)">
     <rect x="0" y="0" width="368" height="56" rx="28" fill="#0f172a" fill-opacity="0.72"/>

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" width="100%" alt="GlassPlay — Liquid Glass Music Overlay" />
+  <img src="assets/banner.svg" width="100%" alt="GlassPlay — Music Overlay" />
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 ---
 
-> Widget flotante nativo con estética **Liquid Glass** para controlar la reproducción musical sobre cualquier ventana o juego a pantalla completa. Construido en **Rust (`Direct2D` + `DirectComposition` + `HLSL`)** para Windows y **Java puro (sin Gradle)** para Android, sin WebView, sin login y sin claves de API.
+> Widget flotante nativo con estética de **cristal translúcido** para controlar la reproducción musical sobre cualquier ventana o juego a pantalla completa. Construido en **Rust (`Direct2D` + `DirectComposition` + `HLSL`)** para Windows y **Java puro (sin Gradle)** para Android, sin WebView, sin login y sin claves de API.
 
 GlassPlay permanece como una cápsula compacta sobre la pantalla y se expande con fluidez hacia una tarjeta redimensionable con controles, espectro en vivo, barra de progreso temática, volumen y ajustes rápidos. En Windows se integra con **SMTC** y en Android con `MediaSessionManager`, funcionando con cualquier reproductor compatible con el sistema.
 
@@ -36,7 +36,7 @@ GlassPlay permanece como una cápsula compacta sobre la pantalla y se expande co
 
 | Capacidad | Descripción |
 | :--- | :--- |
-| **Cristal refractado GPU** | Shader HLSL Liquid Glass y desenfoque de fondo GPU redondeado (`sdRoundedBox`), sin recortes cuadrados de DWM en esquinas. |
+| **Cristal refractado GPU** | Shader HLSL de refracción y desenfoque de fondo GPU redondeado (`sdRoundedBox`), sin recortes cuadrados de DWM en esquinas. |
 | **4 tamaños de Pill** | `Nano`, `Mini`, `Normal` y `Grande`, todos con **controles inline** opcionales (`Play/Pausa` y `Siguiente`) y **mini barra de progreso temática** en vivo. |
 | **Card redimensionable 2D** | Ajuste libre de ancho, alto o diagonal desde bordes y esquinas con escalado proporcional en los 22 temas; doble clic restaura el tamaño base. |
 | **Audio Reactivo 2.0 (PC)** | Captura WASAPI Loopback + FFT Radix-2 de 1024 puntos en 8 bandas con detección de beats, picos flotantes (`peak-hold`), micro-espectro de 13 barras y niveles `OFF / Sutil / Medio / Alto`. |
@@ -177,7 +177,7 @@ GlassPlay/
 │   ├── app/                            Controlador principal y arrastre/redimensionado 2D
 │   ├── audio/                          Volumen WASAPI por sesión, loopback y FFT Radix-2 1024-pt
 │   ├── theme/                          Catálogo de 22 temas (designs.rs, palettes.rs)
-│   └── renderer/                       Pipeline GPU D3D11 (HLSL Liquid Glass) + DComp + D2D + WIC
+│   └── renderer/                       Pipeline GPU D3D11 (HLSL cristal) + DComp + D2D + WIC
 │       ├── background/                 Fondos temáticos (classic, os_apps, stylized, gaming, rim)
 │       └── progress/                   20 barras temáticas y micro-espectro en vivo
 ├── assets/                             Banners y diagramas SVG, ícono (.ico/.png/.rgba) y fuentes OFL 1.1
