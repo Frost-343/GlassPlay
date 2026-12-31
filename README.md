@@ -59,7 +59,7 @@ GlassPlay permanece como una cápsula compacta sobre la pantalla y se expande co
 | **Card redimensionable** | `320–520 × 164–260` DIP (defecto `344×180`) | `216–320 × 108–166` dp (defecto `234×114`) |
 | **Modo Juego / Fantasma** | Click-through (`Ctrl+Alt+G`) + controles inline selectivos | Fantasma seguro (Android 12–15) + botón dedicado en Card + proxy selectivo |
 | **Utilidades** | Instancia única, bandeja del sistema, inicio automático, arrastre con recolección a Pill | Auto-plegado al borde, botón **Centrar**, accesos OEM para 15+ marcas |
-| **Tamaño del binario** | `~1.20 MB` (`.exe`) | `~225 KB` (`.apk` firmado v2 + v3) |
+| **Tamaño del binario** | `~1.34 MB` (`.exe`) | `~225 KB` (`.apk` firmado v2 + v3) |
 
 ---
 
