@@ -760,6 +760,199 @@ final class OverlayProgressRenderer {
                 c.drawCircle(fillX, rcy, dp(1.45f), fillPaint);
                 break;
             }
+            case UTAU_WAVE: {
+                // Kasane Teto: Brass-framed crimson ribbon with corkscrew spiral threads + conical drill-bit playhead
+                float railH = dp(4.8f);
+                tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.right, rcy + railH * 0.5f);
+                c.drawRoundRect(tmpRect, railH * 0.5f, railH * 0.5f, fillPaintWith(railBg));
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(dp(0.85f));
+                strokePaint.setColor(withAlpha(c2, 0.56f));
+                c.drawRoundRect(tmpRect, railH * 0.5f, railH * 0.5f, strokePaint);
+                if (ratio > 0.002f) {
+                    float fw = Math.max(railH, rProgress.width() * ratio);
+                    tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.left + fw, rcy + railH * 0.5f);
+                    fillPaint.setShader(getPillGradient(rProgress.left, fw, withAlpha(c1, 0.98f), withAlpha(c2, 0.99f)));
+                    c.drawRoundRect(tmpRect, railH * 0.5f, railH * 0.5f, fillPaint);
+                    fillPaint.setShader(null);
+                    float step = dp(7.6f);
+                    float scroll = media.playing ? (float) (((SystemClock.elapsedRealtime() - animStartMs) * 0.022) % step) : 0f;
+                    strokePaint.setStrokeWidth(dp(0.9f));
+                    strokePaint.setColor(rgba(255, 235, 199, 0.40f));
+                    for (float sx = rProgress.left + dp(1.8f) + scroll; sx + dp(2.4f) < rProgress.left + fw - dp(1.5f); sx += step) {
+                        c.drawLine(sx, tmpRect.bottom - dp(0.8f), sx + dp(2.6f), tmpRect.top + dp(0.8f), strokePaint);
+                    }
+                }
+                // Conical drill-bit playhead with gold spiral threads
+                float tx = rProgress.left + rProgress.width() * ratio;
+                float dr = dp(4.2f);
+                fillPaint.setColor(withAlpha(c2, 0.28f));
+                c.drawCircle(tx, rcy, dr + dp(2.0f), fillPaint);
+                float tipX = tx + dr * 1.45f;
+                float baseX = tx - dr * 0.85f;
+                drawTri(c, baseX, rcy - dr * 0.85f, tipX, rcy, baseX, rcy + dr * 0.85f, withAlpha(c1, 0.99f));
+                strokePaint.setStrokeWidth(dp(1.0f));
+                strokePaint.setColor(withAlpha(c2, 0.98f));
+                c.drawLine(baseX + dp(0.4f), rcy - dr * 0.68f, baseX + dp(0.4f), rcy + dr * 0.68f, strokePaint);
+                c.drawLine(tx - dr * 0.22f, rcy - dr * 0.52f, tx + dr * 0.14f, rcy + dr * 0.46f, strokePaint);
+                c.drawLine(tx + dr * 0.38f, rcy - dr * 0.30f, tx + dr * 0.68f, rcy + dr * 0.26f, strokePaint);
+                fillPaint.setColor(rgba(255, 245, 224, 0.98f));
+                c.drawCircle(tipX - dp(0.7f), rcy, dp(0.95f), fillPaint);
+                break;
+            }
+            case NERU_BEEP: {
+                // Akita Neru: Discrete 18-cell retro Keitai LCD progress meter + glowing amber cursor
+                float railH = dp(5.8f);
+                tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.right, rcy + railH * 0.5f);
+                c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), fillPaintWith(rgba(10, 13, 10, 0.90f)));
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(dp(0.85f));
+                strokePaint.setColor(withAlpha(c1, 0.62f));
+                c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), strokePaint);
+                int cells = 18;
+                float pad = dp(1.6f);
+                float gap = dp(1.5f);
+                float innerW = Math.max(dp(16f), rProgress.width() - pad * 2f);
+                float cellW = Math.max(dp(1.6f), (innerW - gap * (cells - 1)) / cells);
+                float cellTop = rcy - railH * 0.5f + pad;
+                float cellBot = rcy + railH * 0.5f - pad;
+                float exactPos = ratio * cells;
+                int activeIdx = Math.min(cells - 1, (int) Math.floor(exactPos));
+                for (int i = 0; i < cells; i++) {
+                    float cxCell = rProgress.left + pad + i * (cellW + gap);
+                    if (i + 1f <= exactPos) {
+                        fillPaint.setColor(withAlpha(c1, 0.96f));
+                    } else if (i == activeIdx && ratio > 0.002f) {
+                        fillPaint.setColor(withAlpha(c2, 0.98f));
+                    } else {
+                        fillPaint.setColor(withAlpha(c1, 0.14f));
+                    }
+                    c.drawRect(cxCell, cellTop, cxCell + cellW, cellBot, fillPaint);
+                }
+                float tx = Math.max(rProgress.left + dp(1.6f), Math.min(rProgress.right - dp(1.6f), rProgress.left + rProgress.width() * ratio));
+                float ch = railH * 0.5f + dp(1.9f);
+                fillPaint.setColor(withAlpha(c2, 0.98f));
+                c.drawRect(tx - dp(1.3f), rcy - ch, tx + dp(1.3f), rcy + ch, fillPaint);
+                fillPaint.setColor(rgba(255, 252, 230, 0.98f));
+                c.drawRect(tx - dp(0.55f), rcy - ch + dp(1.0f), tx + dp(0.55f), rcy + ch - dp(1.0f), fillPaint);
+                break;
+            }
+            case JUDGMENT_CUT: {
+                // DMC 5 Vergil: Unsheathed Yamato blade w/ gold tsuba/habaki, hamon wave, kojiri & 4-pt slash star playhead
+                float railH = dp(4.8f);
+                int gold = rgba(240, 207, 112, 0.96f);
+                tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.right, rcy + railH * 0.5f);
+                c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), fillPaintWith(railBg));
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(dp(0.7f));
+                strokePaint.setColor(rgba(214, 240, 255, 0.28f));
+                for (int gi = 1; gi <= 3; gi++) {
+                    float gx = rProgress.left + rProgress.width() * (gi * 0.25f);
+                    c.drawLine(gx, tmpRect.top + dp(0.6f), gx, tmpRect.bottom - dp(0.6f), strokePaint);
+                }
+                // Gold Kojiri end-cap on right tip
+                fillPaint.setColor(rgba(238, 204, 112, 0.58f));
+                c.drawRoundRect(rProgress.right - dp(3.2f), tmpRect.top + dp(0.25f), rProgress.right, tmpRect.bottom - dp(0.25f), dp(0.8f), dp(0.8f), fillPaint);
+                strokePaint.setStrokeWidth(dp(0.85f));
+                strokePaint.setColor(withAlpha(c1, 0.62f));
+                c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), strokePaint);
+
+                if (ratio > 0.002f) {
+                    float fw = Math.max(railH, rProgress.width() * ratio);
+                    tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.left + fw, rcy + railH * 0.5f);
+                    fillPaint.setShader(getPillGradient(rProgress.left, fw, withAlpha(c1, 0.98f), withAlpha(c2, 0.99f)));
+                    c.drawRoundRect(tmpRect, dp(1.8f), dp(1.8f), fillPaint);
+                    fillPaint.setShader(null);
+                    // Mirror-white shinogi spine + hamon temper wave
+                    strokePaint.setStrokeWidth(dp(0.95f));
+                    strokePaint.setColor(rgba(250, 252, 255, 0.94f));
+                    c.drawLine(tmpRect.left + dp(3.2f), tmpRect.top + dp(0.95f), tmpRect.right - dp(1.2f), tmpRect.top + dp(0.95f), strokePaint);
+                    if (fw > dp(16f)) {
+                        strokePaint.setStrokeWidth(dp(0.65f));
+                        strokePaint.setColor(rgba(245, 252, 255, 0.44f));
+                        for (float hx = tmpRect.left + dp(9f); hx < tmpRect.right - dp(5f); hx += dp(9.5f)) {
+                            c.drawLine(hx, rcy + dp(0.5f), hx + dp(3.2f), rcy - dp(0.5f), strokePaint);
+                        }
+                    }
+                    if (media.playing && fw > dp(14f)) {
+                        float gx = tmpRect.left + (float) (((SystemClock.elapsedRealtime() - animStartMs) * 0.062) % fw);
+                        strokePaint.setStrokeWidth(dp(1.1f));
+                        strokePaint.setColor(rgba(247, 252, 255, 0.80f));
+                        c.drawLine(Math.max(tmpRect.left, gx - dp(4.2f)), tmpRect.bottom - dp(0.6f), Math.min(tmpRect.right, gx + dp(4.2f)), tmpRect.top + dp(0.6f), strokePaint);
+                    }
+                }
+                // Antique-gold Yamato Tsuba crossguard + Habaki collar at left origin
+                fillPaint.setColor(gold);
+                c.drawRoundRect(rProgress.left - dp(1.2f), rcy - railH * 0.88f, rProgress.left + dp(0.8f), rcy + railH * 0.88f, dp(0.8f), dp(0.8f), fillPaint);
+                fillPaint.setColor(rgba(238, 204, 112, 0.88f));
+                c.drawRoundRect(rProgress.left + dp(0.9f), rcy - railH * 0.54f, rProgress.left + dp(3.4f), rcy + railH * 0.54f, dp(0.7f), dp(0.7f), fillPaint);
+
+                // Dimensional Judgment Cut Slash + 4-pt Katana Star Playhead
+                float tx = rProgress.left + rProgress.width() * ratio;
+                float sr = dp(5.2f);
+                fillPaint.setColor(withAlpha(c1, 0.30f));
+                c.drawCircle(tx, rcy, sr + dp(1.8f), fillPaint);
+                strokePaint.setStrokeCap(Paint.Cap.ROUND);
+                strokePaint.setStrokeWidth(dp(2.1f));
+                strokePaint.setColor(withAlpha(c1, 0.99f));
+                c.drawLine(tx - sr * 0.74f, rcy + sr * 0.88f, tx + sr * 0.74f, rcy - sr * 0.88f, strokePaint);
+                strokePaint.setStrokeWidth(dp(1.2f));
+                strokePaint.setColor(withAlpha(c2, 0.95f));
+                c.drawLine(tx - sr * 0.56f, rcy - sr * 0.48f, tx + sr * 0.56f, rcy + sr * 0.48f, strokePaint);
+                strokePaint.setStrokeWidth(dp(0.9f));
+                strokePaint.setColor(rgba(250, 252, 255, 0.99f));
+                c.drawLine(tx - sr * 0.62f, rcy + sr * 0.74f, tx + sr * 0.62f, rcy - sr * 0.74f, strokePaint);
+                float st = sr * 0.50f;
+                c.drawLine(tx - st, rcy, tx + st, rcy, strokePaint);
+                c.drawLine(tx, rcy - st, tx, rcy + st, strokePaint);
+                fillPaint.setColor(Color.WHITE);
+                c.drawCircle(tx, rcy, dp(1.45f), fillPaint);
+                break;
+            }
+            case STYLE_GAUGE: {
+                // DMC 5 Dante: Gunmetal DSD split-blade flame gauge + crossguard + winged fiery diamond playhead
+                float railH = dp(5.0f);
+                tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.right, rcy + railH * 0.5f);
+                c.drawRoundRect(tmpRect, dp(2.0f), dp(2.0f), fillPaintWith(railBg));
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(dp(0.85f));
+                strokePaint.setColor(rgba(194, 199, 212, 0.48f));
+                c.drawRoundRect(tmpRect, dp(2.0f), dp(2.0f), strokePaint);
+                if (ratio > 0.002f) {
+                    float fw = Math.max(railH, rProgress.width() * ratio);
+                    tmpRect.set(rProgress.left, rcy - railH * 0.5f, rProgress.left + fw, rcy + railH * 0.5f);
+                    fillPaint.setShader(getPillGradient(rProgress.left, fw, withAlpha(c1, 0.98f), withAlpha(c2, 0.99f)));
+                    c.drawRoundRect(tmpRect, dp(2.0f), dp(2.0f), fillPaint);
+                    fillPaint.setShader(null);
+                    // Bright white-gold split-blade center spine + drifting magma pulses
+                    strokePaint.setStrokeWidth(dp(0.85f));
+                    strokePaint.setColor(rgba(255, 242, 199, 0.56f));
+                    c.drawLine(tmpRect.left + dp(1.8f), rcy, tmpRect.right - dp(1.6f), rcy, strokePaint);
+                    float step = dp(11f);
+                    float scroll = media.playing ? (float) (((SystemClock.elapsedRealtime() - animStartMs) * 0.026) % step) : 0f;
+                    fillPaint.setColor(rgba(255, 245, 204, 0.56f));
+                    for (float ex = tmpRect.left + dp(1.8f) + scroll; ex + dp(3.2f) < tmpRect.right - dp(1.6f); ex += step) {
+                        c.drawRoundRect(ex, rcy - dp(0.7f), ex + dp(3.2f), rcy + dp(0.7f), dp(0.7f), dp(0.7f), fillPaint);
+                    }
+                }
+                // Left DSD gunmetal crossguard hilt
+                fillPaint.setColor(rgba(196, 202, 214, 0.92f));
+                c.drawRoundRect(rProgress.left - dp(1.1f), rcy - railH * 0.85f, rProgress.left + dp(0.9f), rcy + railH * 0.85f, dp(0.8f), dp(0.8f), fillPaint);
+                // Winged fiery diamond playhead
+                float tx = rProgress.left + rProgress.width() * ratio;
+                float dr = dp(4.5f);
+                fillPaint.setColor(withAlpha(c2, 0.30f));
+                c.drawCircle(tx, rcy, dr + dp(2.0f), fillPaint);
+                // Swept wing spurs
+                drawTri(c, tx - dr * 1.15f, rcy, tx - dr * 0.25f, rcy - dr * 0.65f, tx - dr * 0.25f, rcy + dr * 0.65f, withAlpha(c1, 0.95f));
+                drawTri(c, tx + dr * 1.15f, rcy, tx + dr * 0.25f, rcy - dr * 0.65f, tx + dr * 0.25f, rcy + dr * 0.65f, withAlpha(c2, 0.95f));
+                // Diamond magma core
+                drawTri(c, tx, rcy - dr, tx + dr * 0.72f, rcy, tx, rcy + dr, withAlpha(c2, 0.99f));
+                drawTri(c, tx, rcy - dr, tx, rcy + dr, tx - dr * 0.72f, rcy, withAlpha(c1, 0.99f));
+                fillPaint.setColor(rgba(255, 248, 224, 0.98f));
+                c.drawCircle(tx, rcy, dp(1.5f), fillPaint);
+                break;
+            }
             default: { // SMOOTH_GRADIENT / THICK_PILL
                 boolean isThick = (th.progress == AppTheme.ProgressStyle.THICK_PILL);
                 float railH = isThick ? dp(5.2f) : dp(3.6f);
@@ -940,6 +1133,68 @@ final class OverlayProgressRenderer {
                     c.drawCircle(left + fw, cy, dp(1.6f), fillPaint);
                     fillPaint.setColor(Color.WHITE);
                     c.drawCircle(left + fw, cy, dp(0.75f), fillPaint);
+                }
+                break;
+            }
+            case UTAU_WAVE: {
+                float h = dp(1.8f);
+                tmpRect.set(left, cy - h * 0.5f, right, cy + h * 0.5f);
+                c.drawRoundRect(tmpRect, h * 0.5f, h * 0.5f, fillPaintWith(withAlpha(railBg, 0.50f)));
+                if (ratio > 0.005f) {
+                    float fw = Math.max(dp(2.5f), w * ratio);
+                    fillPaint.setShader(getPillGradient(left, fw, withAlpha(c1, 0.98f), withAlpha(c2, 0.98f)));
+                    tmpRect.set(left, cy - h * 0.5f, left + fw, cy + h * 0.5f);
+                    c.drawRoundRect(tmpRect, h * 0.5f, h * 0.5f, fillPaint);
+                    fillPaint.setShader(null);
+                    float d = dp(1.8f);
+                    drawTri(c, left + fw - d * 0.6f, cy - d, left + fw + d * 1.1f, cy, left + fw - d * 0.6f, cy + d, withAlpha(c2, 0.99f));
+                }
+                break;
+            }
+            case NERU_BEEP: {
+                int count = 12;
+                float gap = dp(1.1f);
+                float segW = Math.max(dp(1.2f), (w - gap * (count - 1)) / count);
+                float h = dp(1.8f);
+                int lit = Math.round(ratio * count);
+                for (int i = 0; i < count; i++) {
+                    float sx = left + i * (segW + gap);
+                    fillPaint.setColor(i < lit
+                            ? withAlpha(i == lit - 1 ? c2 : c1, 0.96f)
+                            : withAlpha(c1, 0.16f));
+                    c.drawRect(sx, cy - h * 0.5f, sx + segW, cy + h * 0.5f, fillPaint);
+                }
+                break;
+            }
+            case JUDGMENT_CUT: {
+                float h = dp(1.6f);
+                tmpRect.set(left, cy - h * 0.5f, right, cy + h * 0.5f);
+                c.drawRoundRect(tmpRect, dp(0.7f), dp(0.7f), fillPaintWith(withAlpha(railBg, 0.55f)));
+                if (ratio > 0.005f) {
+                    float fw = Math.max(dp(2.5f), w * ratio);
+                    fillPaint.setShader(getPillGradient(left, fw, withAlpha(c1, 0.98f), withAlpha(c2, 0.98f)));
+                    tmpRect.set(left, cy - h * 0.5f, left + fw, cy + h * 0.5f);
+                    c.drawRoundRect(tmpRect, dp(0.7f), dp(0.7f), fillPaint);
+                    fillPaint.setShader(null);
+                    strokePaint.setStrokeWidth(dp(1.1f));
+                    strokePaint.setColor(rgba(247, 252, 255, 0.98f));
+                    c.drawLine(left + fw - dp(1.5f), cy + dp(1.8f), left + fw + dp(1.5f), cy - dp(1.8f), strokePaint);
+                }
+                break;
+            }
+            case STYLE_GAUGE: {
+                float h = dp(1.8f);
+                tmpRect.set(left, cy - h * 0.5f, right, cy + h * 0.5f);
+                c.drawRoundRect(tmpRect, dp(0.8f), dp(0.8f), fillPaintWith(withAlpha(railBg, 0.55f)));
+                if (ratio > 0.005f) {
+                    float fw = Math.max(dp(2.5f), w * ratio);
+                    fillPaint.setShader(getPillGradient(left, fw, withAlpha(c1, 0.98f), withAlpha(c2, 0.99f)));
+                    tmpRect.set(left, cy - h * 0.5f, left + fw, cy + h * 0.5f);
+                    c.drawRoundRect(tmpRect, dp(0.8f), dp(0.8f), fillPaint);
+                    fillPaint.setShader(null);
+                    float d = dp(1.75f);
+                    drawTri(c, left + fw, cy - d, left + fw - d * 0.7f, cy, left + fw, cy + d, withAlpha(c1, 0.98f));
+                    drawTri(c, left + fw, cy - d, left + fw, cy + d, left + fw + d * 0.7f, cy, withAlpha(c2, 0.99f));
                 }
                 break;
             }

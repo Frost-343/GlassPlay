@@ -26,7 +26,7 @@ import static com.frost343.spotifyglass.overlay.OverlayDrawUtils.*;
  * and cached fonts for the modular overlay renderers.
  */
 public final class OverlayRenderContext {
-    public static final String VERSION_WATERMARK = "Frost_343 · v1.8.1";
+    public static final String VERSION_WATERMARK = "Frost_343 · v1.9.0";
 
     private static final Typeface TF_BOLD = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
 
@@ -42,6 +42,8 @@ public final class OverlayRenderContext {
     public boolean ghostMode = false;
     public int curAccent1 = ColorExtractor.DEFAULT_ACCENT1;
     public int curAccent2 = ColorExtractor.DEFAULT_ACCENT2;
+    public int curAmbient = ColorExtractor.DEFAULT_AMBIENT;
+    public boolean isAchromatic = false;
     public float sheenProgress = -1f;
     public float expandAlpha = 1f;
     public String toastText = null;
@@ -139,8 +141,14 @@ public final class OverlayRenderContext {
 
     public float cardPlaqueLeftPx(AppTheme th) {
         float base = dp(10f) + cardArtSizePx() + dp(4f);
+        if (th.art == AppTheme.ArtStyle.TWIN_DRILLS) {
+            return base + dp(8.5f);
+        }
         if (th.art == AppTheme.ArtStyle.TWIN_RIBBON) {
             return base + dp(4.5f);
+        }
+        if (th.art == AppTheme.ArtStyle.SIDE_PONYTAIL) {
+            return base + dp(2.5f);
         }
         return base;
     }
@@ -211,18 +219,21 @@ public final class OverlayRenderContext {
     public int effBaseRgb(AppTheme th) {
         float t = tintFactor();
         if (t <= 0.001f) return th.baseRgb;
+        int amb = ColorExtractor.adaptAmbient(curAmbient, th.isLight);
         int c1 = effAccent1(th);
         int c2 = effAccent2(th);
-        int mixAcc = lerpColor(c1, c2, 0.35f);
+        int mixAcc = lerpColor(c1, c2, 0.30f);
         if (th.isLight) {
-            int tintedBase = lerpColor(Color.rgb(246, 249, 255), mixAcc, 0.14f);
-            return lerpColor(th.baseRgb, tintedBase, t * 0.85f);
+            int tintedBase = lerpColor(amb, mixAcc, isAchromatic ? 0.04f : 0.14f);
+            return lerpColor(th.baseRgb, tintedBase, t * 0.88f);
         } else {
-            // Preserve deep luminance of OLED/dark shells while shifting hue fully to the cover
+            // Use OKLCH-adapted ambient cover tone directly (no double-darkening) while keeping OLED deep
             float baseL = (Color.red(th.baseRgb) + Color.green(th.baseRgb) + Color.blue(th.baseRgb)) / (3f * 255f);
-            float mixAmt = (baseL < 0.03f) ? 0.11f : 0.24f;
-            int darkTarget = lerpColor(Color.rgb(12, 13, 18), mixAcc, mixAmt);
-            return lerpColor(th.baseRgb, darkTarget, t * 0.90f);
+            int richAmb = lerpColor(amb, mixAcc, isAchromatic ? 0.05f : 0.18f);
+            if (baseL < 0.03f) {
+                richAmb = lerpColor(Color.rgb(6, 7, 10), richAmb, 0.42f);
+            }
+            return lerpColor(th.baseRgb, richAmb, t * 0.90f);
         }
     }
 

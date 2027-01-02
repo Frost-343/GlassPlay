@@ -15,6 +15,8 @@ public class MediaState {
     public final Bitmap artwork;
     public final int accent1;
     public final int accent2;
+    public final int ambient;
+    public final boolean isAchromatic;
     public final String packageName;
     public final String playerLabel;
     public final float playbackSpeed;
@@ -33,7 +35,7 @@ public class MediaState {
             int accent2
     ) {
         this(connected, title, artist, playing, positionMs, durationMs, syncTimeMs,
-                trackKey, artwork, accent1, accent2, "", "", 1.0f);
+                trackKey, artwork, accent1, accent2, ColorExtractor.DEFAULT_AMBIENT, false, "", "", 1.0f);
     }
 
     public MediaState(
@@ -52,6 +54,29 @@ public class MediaState {
             String playerLabel,
             float playbackSpeed
     ) {
+        this(connected, title, artist, playing, positionMs, durationMs, syncTimeMs,
+                trackKey, artwork, accent1, accent2, ColorExtractor.DEFAULT_AMBIENT, false,
+                packageName, playerLabel, playbackSpeed);
+    }
+
+    public MediaState(
+            boolean connected,
+            String title,
+            String artist,
+            boolean playing,
+            long positionMs,
+            long durationMs,
+            long syncTimeMs,
+            String trackKey,
+            Bitmap artwork,
+            int accent1,
+            int accent2,
+            int ambient,
+            boolean isAchromatic,
+            String packageName,
+            String playerLabel,
+            float playbackSpeed
+    ) {
         this.connected = connected;
         this.title = title != null ? title : "";
         this.artist = artist != null ? artist : "";
@@ -63,6 +88,8 @@ public class MediaState {
         this.artwork = artwork;
         this.accent1 = accent1;
         this.accent2 = accent2;
+        this.ambient = ambient;
+        this.isAchromatic = isAchromatic;
         this.packageName = packageName != null ? packageName : "";
         this.playerLabel = playerLabel != null ? playerLabel : "";
         this.playbackSpeed = playbackSpeed > 0.05f ? playbackSpeed : 1.0f;
@@ -81,6 +108,8 @@ public class MediaState {
                 null,
                 ColorExtractor.DEFAULT_ACCENT1,
                 ColorExtractor.DEFAULT_ACCENT2,
+                ColorExtractor.DEFAULT_AMBIENT,
+                false,
                 "",
                 "",
                 1.0f

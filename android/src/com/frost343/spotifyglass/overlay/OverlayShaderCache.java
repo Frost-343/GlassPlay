@@ -12,7 +12,7 @@ import com.frost343.spotifyglass.LiquidGlassOverlayView.Mode;
 import static com.frost343.spotifyglass.overlay.OverlayDrawUtils.*;
 
 /**
- * Caches background, aurora, and rim gradients for all 22 themes.
+ * Caches background, aurora, and rim gradients for all 26 themes.
  * Rebuilt only when dimensions, mode, colors, opacity, tint level, or theme change.
  */
 public final class OverlayShaderCache {
@@ -26,6 +26,7 @@ public final class OverlayShaderCache {
     private Mode shaderMode = null;
     private int shaderC1 = 0;
     private int shaderC2 = 0;
+    private int shaderAmb = 0;
     private float shaderOp = -1f;
     private boolean shaderLight = false;
     private int shaderTintLevel = -1;
@@ -40,10 +41,11 @@ public final class OverlayShaderCache {
         int ih = Math.round(h);
         int c1 = ctx.effAccent1(th);
         int c2 = ctx.effAccent2(th);
+        int amb = ctx.curAmbient;
         int tintLevel = (ctx.tintFactor() > 0.001f) ? ctx.prefs.tintLevel : AppPrefs.TINT_OFF;
         Mode mode = ctx.mode;
         if (iw == shaderW && ih == shaderH && mode == shaderMode
-                && c1 == shaderC1 && c2 == shaderC2
+                && c1 == shaderC1 && c2 == shaderC2 && amb == shaderAmb
                 && Math.abs(op - shaderOp) < 0.005f
                 && th.isLight == shaderLight && tintLevel == shaderTintLevel
                 && th.id == shaderThemeId) {
@@ -54,6 +56,7 @@ public final class OverlayShaderCache {
         shaderMode = mode;
         shaderC1 = c1;
         shaderC2 = c2;
+        shaderAmb = amb;
         shaderOp = op;
         shaderLight = th.isLight;
         shaderTintLevel = tintLevel;
@@ -329,6 +332,69 @@ public final class OverlayShaderCache {
                 cachedAurora2 = new RadialGradient(
                         w * 0.86f, h * 0.72f, Math.max(w * 0.50f, 10f),
                         new int[]{withAlpha(c2, Math.min(0.86f, 0.26f * glowOp * ts)), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+            }
+        } else if (th.bg == AppTheme.BgStyle.CHIMERA_STAGE) {
+            // Kasane Teto: Parisian burgundy velvet & warm brass coat crown glow
+            int top = ctx.retintColor(rgba(51, 15, 25, Math.min(0.95f, 0.56f * washOp)), lerpColor(Color.rgb(28, 12, 16), c1, 0.32f), 0.90f);
+            int bot = ctx.retintColor(rgba(28, 10, 15, Math.min(0.96f, 0.62f * washOp)), lerpColor(Color.rgb(20, 10, 14), c2, 0.20f), 0.85f);
+            cachedBgTint = new LinearGradient(0f, 0f, w * 0.3f, h, new int[]{top, bot}, null, Shader.TileMode.CLAMP);
+            if (mode != Mode.EDGE_TAB) {
+                cachedAurora1 = new RadialGradient(
+                        w * 0.50f, 0f, Math.max(w * 0.58f, 10f),
+                        new int[]{withAlpha(c1, Math.min(0.84f, 0.28f * glowOp * ts)), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+                cachedAurora2 = new RadialGradient(
+                        w * 0.86f, h * 0.24f, Math.max(w * 0.44f, 10f),
+                        new int[]{withAlpha(c2, Math.min(0.76f, 0.20f * glowOp * ts)), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+            }
+        } else if (th.bg == AppTheme.BgStyle.NERU_PHONE) {
+            // Akita Neru: Matte graphite 2007 Keitai chassis with crisp yellow-amber corner glow
+            int top = ctx.retintColor(rgba(22, 24, 28, Math.min(0.96f, 0.68f * washOp)), lerpColor(Color.rgb(16, 17, 20), c1, 0.16f), 0.85f);
+            int bot = ctx.retintColor(rgba(12, 13, 16, Math.min(0.97f, 0.78f * washOp)), lerpColor(Color.rgb(12, 13, 16), c2, 0.18f), 0.85f);
+            cachedBgTint = new LinearGradient(0f, 0f, 0f, h, new int[]{top, bot}, null, Shader.TileMode.CLAMP);
+            if (mode != Mode.EDGE_TAB) {
+                cachedAurora1 = new RadialGradient(
+                        w * 0.18f, h * 0.22f, Math.max(w * 0.46f, 10f),
+                        new int[]{withAlpha(c1, Math.min(0.72f, 0.18f * glowOp * ts)), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+            }
+        } else if (th.bg == AppTheme.BgStyle.YAMATO_RIFT) {
+            // DMC 5 Vergil: Obsidian midnight coat + spectral ice-blue & SDT royal violet pools
+            int top = ctx.retintColor(rgba(6, 14, 32, Math.min(0.96f, 0.72f * washOp)), lerpColor(Color.rgb(8, 12, 22), c1, 0.26f), 0.90f);
+            int bot = ctx.retintColor(rgba(14, 10, 32, Math.min(0.97f, 0.78f * washOp)), lerpColor(Color.rgb(10, 10, 24), c2, 0.24f), 0.88f);
+            cachedBgTint = new LinearGradient(0f, 0f, w * 0.45f, h, new int[]{top, bot}, null, Shader.TileMode.CLAMP);
+            if (mode != Mode.EDGE_TAB) {
+                cachedAurora1 = new RadialGradient(
+                        w * 0.14f, h * 0.22f, Math.max(w * 0.54f, 10f),
+                        new int[]{withAlpha(c1, Math.min(0.82f, 0.28f * glowOp * ts)), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+                cachedAurora2 = new RadialGradient(
+                        w * 0.88f, h * 0.82f, Math.max(w * 0.48f, 10f),
+                        new int[]{withAlpha(c2, Math.min(0.78f, 0.25f * glowOp * ts)), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+            }
+        } else if (th.bg == AppTheme.BgStyle.REBELLION_HELL) {
+            // DMC 5 Dante: Charred burgundy leather + Devil Trigger crimson & molten DSD gold glow
+            int top = ctx.retintColor(rgba(36, 10, 14, Math.min(0.96f, 0.76f * washOp)), lerpColor(Color.rgb(20, 8, 11), c1, 0.28f), 0.90f);
+            int bot = ctx.retintColor(rgba(12, 5, 7, Math.min(0.97f, 0.84f * washOp)), lerpColor(Color.rgb(12, 6, 8), c2, 0.20f), 0.88f);
+            cachedBgTint = new LinearGradient(0f, 0f, 0f, h, new int[]{top, bot}, null, Shader.TileMode.CLAMP);
+            if (mode != Mode.EDGE_TAB) {
+                cachedAurora1 = new RadialGradient(
+                        w * 0.16f, h * 0.24f, Math.max(w * 0.50f, 10f),
+                        new int[]{withAlpha(c1, Math.min(0.80f, 0.28f * glowOp * ts)), Color.TRANSPARENT},
+                        null, Shader.TileMode.CLAMP
+                );
+                cachedAurora2 = new RadialGradient(
+                        w * 0.86f, h * 0.84f, Math.max(w * 0.46f, 10f),
+                        new int[]{withAlpha(c2, Math.min(0.72f, 0.22f * glowOp * ts)), Color.TRANSPARENT},
                         null, Shader.TileMode.CLAMP
                 );
             }

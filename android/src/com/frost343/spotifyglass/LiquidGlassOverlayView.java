@@ -74,6 +74,7 @@ public class LiquidGlassOverlayView extends View {
     private boolean returnToEdge = false;
     private int targetAccent1 = ColorExtractor.DEFAULT_ACCENT1;
     private int targetAccent2 = ColorExtractor.DEFAULT_ACCENT2;
+    private int targetAmbient = ColorExtractor.DEFAULT_AMBIENT;
 
     // Touch state
     private float downRawX, downRawY;
@@ -108,9 +109,10 @@ public class LiquidGlassOverlayView extends View {
                         keepGoing = true;
                     }
                 }
-                if (rctx.curAccent1 != targetAccent1 || rctx.curAccent2 != targetAccent2) {
-                    rctx.curAccent1 = OverlayDrawUtils.stepColor(rctx.curAccent1, targetAccent1, 0.22f);
-                    rctx.curAccent2 = OverlayDrawUtils.stepColor(rctx.curAccent2, targetAccent2, 0.22f);
+                if (rctx.curAccent1 != targetAccent1 || rctx.curAccent2 != targetAccent2 || rctx.curAmbient != targetAmbient) {
+                    rctx.curAccent1 = OverlayDrawUtils.stepColor(rctx.curAccent1, targetAccent1, 0.24f);
+                    rctx.curAccent2 = OverlayDrawUtils.stepColor(rctx.curAccent2, targetAccent2, 0.24f);
+                    rctx.curAmbient = OverlayDrawUtils.stepColor(rctx.curAmbient, targetAmbient, 0.24f);
                     keepGoing = true;
                 }
                 invalidate();
@@ -122,12 +124,16 @@ public class LiquidGlassOverlayView extends View {
                         && (curTh.progress == AppTheme.ProgressStyle.HYPER_WAVE
                         || curTh.progress == AppTheme.ProgressStyle.WARP_TRAIL
                         || curTh.progress == AppTheme.ProgressStyle.VOCALOID_PITCH
+                        || curTh.progress == AppTheme.ProgressStyle.UTAU_WAVE
+                        || curTh.progress == AppTheme.ProgressStyle.JUDGMENT_CUT
+                        || curTh.progress == AppTheme.ProgressStyle.STYLE_GAUGE
                         || curTh.bg == AppTheme.BgStyle.SILVER_FILIGREE
                         || curTh.bg == AppTheme.BgStyle.ZZZ_STREET
                         || curTh.bg == AppTheme.BgStyle.VOCALOID_STAGE));
                 boolean transitioning = (rctx.toastText != null
                         || rctx.curAccent1 != targetAccent1
-                        || rctx.curAccent2 != targetAccent2);
+                        || rctx.curAccent2 != targetAccent2
+                        || rctx.curAmbient != targetAmbient);
                 if (prefs.fpsMode == AppPrefs.FPS_ECO) {
                     if (rctx.marqueeScrollingNow && rctx.mode != Mode.EDGE_TAB) {
                         delay = 83L;
@@ -183,8 +189,10 @@ public class LiquidGlassOverlayView extends View {
         AppTheme initTheme = AppTheme.of(prefs.themeId);
         this.rctx.curAccent1 = initTheme.accent1;
         this.rctx.curAccent2 = initTheme.accent2;
+        this.rctx.curAmbient = initTheme.baseRgb;
         this.targetAccent1 = initTheme.accent1;
         this.targetAccent2 = initTheme.accent2;
+        this.targetAmbient = initTheme.baseRgb;
     }
 
     private float dp(float v) {
@@ -278,8 +286,10 @@ public class LiquidGlassOverlayView extends View {
             rctx.marqueeStartMs = SystemClock.elapsedRealtime();
         }
         rctx.media = state;
+        rctx.isAchromatic = state.isAchromatic;
         targetAccent1 = state.accent1;
         targetAccent2 = state.accent2;
+        targetAmbient = state.ambient;
         ensureTicker();
         invalidate();
     }
@@ -291,6 +301,13 @@ public class LiquidGlassOverlayView extends View {
         if (prefs.tintLevel == AppPrefs.TINT_OFF) {
             targetAccent1 = th.accent1;
             targetAccent2 = th.accent2;
+            targetAmbient = th.baseRgb;
+        } else if (rctx.media.connected) {
+            // Immediately restore cover palette when turning Tint ON or switching themes
+            targetAccent1 = rctx.media.accent1;
+            targetAccent2 = rctx.media.accent2;
+            targetAmbient = rctx.media.ambient;
+            rctx.isAchromatic = rctx.media.isAchromatic;
         }
         if (rctx.mode == Mode.PILL) {
             host.onRequestWindowResize(desiredWidthPx(), desiredHeightPx(), true);

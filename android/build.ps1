@@ -81,7 +81,7 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE -ne 0) { throw "keytool fallo" }
 }
 
-$outApk = Join-Path $distDir 'GlassPlay-v1.8.1.apk'
+$outApk = Join-Path $distDir 'GlassPlay-v1.9.0.apk'
 & $apksigner sign --ks $ks --ks-pass "pass:$ksPass" --key-pass "pass:$ksPass" --out $outApk "$buildDir\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign fallo" }
 

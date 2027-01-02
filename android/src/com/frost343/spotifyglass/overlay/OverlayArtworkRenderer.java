@@ -56,10 +56,13 @@ final class OverlayArtworkRenderer {
         final AppPrefs prefs = ctx.prefs;
         final long animStartMs = ctx.animStartMs;
 
-        // Hatsune Miku iconic slender 3-strand turquoise twin-tails drawn BEHIND artwork
-        // (visible in all 4 Pill sizes and Card, gently swaying while playing)
+        // Character hair motifs drawn BEHIND artwork (visible in all 4 Pill sizes and Card)
         if (th.art == AppTheme.ArtStyle.TWIN_RIBBON) {
             drawMikuTwintails(c, rect, th);
+        } else if (th.art == AppTheme.ArtStyle.TWIN_DRILLS) {
+            drawTetoTwinDrills(c, rect, th);
+        } else if (th.art == AppTheme.ArtStyle.SIDE_PONYTAIL) {
+            drawNeruSidePonytail(c, rect, th);
         }
 
         // Zero-stencil GPU artwork drawing via cached BitmapShader + Matrix (eliminates Mali clipPath StencilAttachment)
@@ -540,6 +543,14 @@ final class OverlayArtworkRenderer {
                 tmpRect.set(bx, by + dp(1.8f), bx + bw * 0.80f, by + dp(2.8f));
                 c.drawRoundRect(tmpRect, dp(0.5f), dp(0.5f), fillPaint);
             }
+        } else if (th.art == AppTheme.ArtStyle.TWIN_DRILLS) {
+            drawTetoAhogeAndHeadphones(c, rect, isCircle, th);
+        } else if (th.art == AppTheme.ArtStyle.SIDE_PONYTAIL) {
+            drawNeruClipAndLed(c, rect, isCircle, th);
+        } else if (th.art == AppTheme.ArtStyle.YAMATO_SLASH) {
+            drawYamatoSlashFrame(c, rect, radius, isCircle, th);
+        } else if (th.art == AppTheme.ArtStyle.DEVIL_CREST) {
+            drawDevilCrestFrame(c, rect, radius, isCircle, th);
         }
     }
 
@@ -670,5 +681,375 @@ final class OverlayArtworkRenderer {
             c.drawRect(cx - clipW * 0.16f, cy - clipH * 0.26f, cx + clipW * 0.16f, cy + clipH * 0.26f, fillPaint);
             c.restoreToCount(sc);
         }
+    }
+
+    /**
+     * Kasane Teto's iconic inverted-cone 5-ring hollow-mouth crimson twin-drills (\[Carátula]/)
+     * drawn symmetrically behind the cover art. Zero per-frame heap allocations.
+     */
+    private void drawTetoTwinDrills(Canvas c, RectF rect, AppTheme th) {
+        final Paint fillPaint = ctx.fillPaint;
+        final Paint strokePaint = ctx.strokePaint;
+        final Path wavePath = ctx.wavePath;
+        final RectF tmpRect = ctx.tmpRect;
+        final float w = rect.width();
+        final float h = rect.height();
+        final boolean isCard = w >= dp(28f);
+        final int c1 = effAccent1(th);
+        final int hiCol = lerpColor(c1, Color.rgb(255, 224, 232), 0.34f);
+        final int darkCol = lerpColor(c1, Color.rgb(82, 12, 28), 0.50f);
+        final int cavDark = lerpColor(c1, Color.rgb(42, 6, 16), 0.72f);
+        final int outline = rgba(46, 8, 18, 0.88f);
+        final float outlineW = isCard ? dp(0.75f) : dp(0.55f);
+
+        float tSec = ctx.media.playing ? ((SystemClock.elapsedRealtime() - ctx.animStartMs) * 0.001f) : 0f;
+        float bounce = ctx.media.playing ? ((float) Math.sin(tSec * 2.8f) * (isCard ? dp(0.75f) : dp(0.35f))) : 0f;
+
+        float maxRx = isCard ? Math.max(dp(4.8f), w * 0.145f) : Math.max(dp(2.6f), w * 0.16f);
+        float drillH = isCard ? (h * 0.90f) : (h * 0.84f);
+
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+
+        for (int side = -1; side <= 1; side += 2) {
+            float topX = (side < 0) ? (rect.left - maxRx * 0.62f) : (rect.right + maxRx * 0.62f);
+            float topY = rect.top + h * 0.14f + bounce * (side < 0 ? 1f : -0.7f);
+            int sc = c.save();
+            // Classic outward-tilted inverted cone angle matching reference
+            c.rotate(side * -13f, topX, topY);
+
+            // 1. Curled bottom pigtail tip under the 5th ring
+            float tipTopY = topY + drillH * 0.82f;
+            float tipBotY = topY + drillH;
+            wavePath.reset();
+            wavePath.moveTo(topX - maxRx * 0.24f, tipTopY);
+            wavePath.quadTo(topX + side * maxRx * 0.38f, (tipTopY + tipBotY) * 0.55f, topX - side * maxRx * 0.08f, tipBotY);
+            wavePath.quadTo(topX - side * maxRx * 0.32f, (tipTopY + tipBotY) * 0.58f, topX + maxRx * 0.20f, tipTopY);
+            wavePath.close();
+            fillPaint.setColor(withAlpha(darkCol, 0.96f));
+            c.drawPath(wavePath, fillPaint);
+
+            // 2. 5 stacked overlapping tapered horizontal ribbon coils (bottom to top)
+            int rings = 5;
+            float stackH = drillH * 0.84f;
+            float rh = stackH / rings;
+            for (int ri = rings - 1; ri >= 0; ri--) {
+                float uTop = ri / (float) rings;
+                float uBot = (ri + 1f) / (float) rings;
+                float rxT = maxRx * (1.0f - 0.64f * uTop);
+                float rxB = maxRx * (1.0f - 0.66f * uBot);
+                float y0 = topY + uTop * stackH;
+                float y1 = y0 + rh * 1.18f;
+                float rad = Math.max(dp(0.9f), rh * 0.36f);
+
+                // Tapered ribbon ring silhouette
+                wavePath.reset();
+                wavePath.moveTo(topX - rxT, y0);
+                wavePath.lineTo(topX + rxT, y0);
+                wavePath.quadTo(topX + rxB + dp(0.5f), (y0 + y1) * 0.55f, topX + rxB, y1);
+                wavePath.quadTo(topX, y1 + rad * 0.45f, topX - rxB, y1);
+                wavePath.quadTo(topX - rxB - dp(0.5f), (y0 + y1) * 0.55f, topX - rxT, y0);
+                wavePath.close();
+
+                int rCol = (ri % 2 == 0) ? withAlpha(c1, 0.98f) : withAlpha(lerpColor(c1, darkCol, 0.22f), 0.98f);
+                fillPaint.setColor(rCol);
+                c.drawPath(wavePath, fillPaint);
+                strokePaint.setStrokeWidth(outlineW);
+                strokePaint.setColor(outline);
+                c.drawPath(wavePath, strokePaint);
+
+                // Glossy rose-white specular streak on front face of each ring
+                float hx = topX + side * rxB * 0.22f;
+                strokePaint.setStrokeWidth(isCard ? dp(0.75f) : dp(0.5f));
+                strokePaint.setColor(withAlpha(hiCol, 0.62f));
+                c.drawLine(hx - rxB * 0.22f, y0 + rh * 0.55f, hx + rxB * 0.22f, y0 + rh * 0.62f, strokePaint);
+            }
+
+            // 3. Wide open hollow oval mouth at top of inverted-cone drill
+            float mouthRy = Math.max(dp(1.1f), maxRx * 0.34f);
+            tmpRect.set(topX - maxRx, topY - mouthRy, topX + maxRx, topY + mouthRy);
+            fillPaint.setColor(withAlpha(c1, 0.99f));
+            c.drawOval(tmpRect, fillPaint);
+            strokePaint.setStrokeWidth(outlineW);
+            strokePaint.setColor(outline);
+            c.drawOval(tmpRect, strokePaint);
+            // Dark burgundy hollow interior funnel
+            tmpRect.set(topX - maxRx * 0.74f, topY - mouthRy * 0.60f, topX + maxRx * 0.74f, topY + mouthRy * 0.62f);
+            fillPaint.setColor(withAlpha(cavDark, 0.98f));
+            c.drawOval(tmpRect, fillPaint);
+            c.restoreToCount(sc);
+        }
+    }
+
+    /**
+     * Kasane Teto foreground accents: curved top crimson ahoge (cowlick) + UTAU plum-crimson headphone cups.
+     */
+    private void drawTetoAhogeAndHeadphones(Canvas c, RectF rect, boolean isCircle, AppTheme th) {
+        final Paint fillPaint = ctx.fillPaint;
+        final Paint strokePaint = ctx.strokePaint;
+        final Path wavePath = ctx.wavePath;
+        final RectF tmpRect = ctx.tmpRect;
+        final float w = rect.width();
+        final float h = rect.height();
+        final float cx = rect.centerX();
+        final int c1 = effAccent1(th);
+        final int c2 = effAccent2(th);
+        final int outline = rgba(46, 8, 18, 0.88f);
+
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+
+        // 1. Curved crimson ahoge (cowlick) springing from top center
+        float ahH = isCircle ? Math.max(dp(2.6f), Math.min(dp(3.8f), h * 0.14f)) : Math.max(dp(4.2f), Math.min(dp(6.4f), h * 0.13f));
+        float ahW = ahH * 1.15f;
+        float ax = cx + w * 0.02f;
+        float ay = rect.top + dp(0.5f);
+        wavePath.reset();
+        wavePath.moveTo(ax - dp(1.0f), ay);
+        wavePath.cubicTo(ax - dp(0.8f), ay - ahH * 0.85f, ax + ahW * 0.52f, ay - ahH * 1.18f, ax + ahW, ay - ahH * 0.52f);
+        wavePath.cubicTo(ax + ahW * 0.55f, ay - ahH * 0.78f, ax + dp(0.8f), ay - ahH * 0.50f, ax + dp(1.1f), ay);
+        wavePath.close();
+        fillPaint.setColor(withAlpha(c1, 0.98f));
+        c.drawPath(wavePath, fillPaint);
+        strokePaint.setStrokeWidth(dp(0.6f));
+        strokePaint.setColor(outline);
+        c.drawPath(wavePath, strokePaint);
+
+        // 2. UTAU dark-plum/crimson headphone cups tucked on mid-sides
+        float cupW = Math.max(dp(2.0f), Math.min(dp(3.6f), w * 0.075f));
+        float cupH = Math.max(dp(5.5f), Math.min(dp(11.5f), h * 0.25f));
+        float cupY = rect.top + h * 0.46f;
+        int cupCol = lerpColor(c1, Color.rgb(82, 26, 92), 0.58f);
+        for (int side = -1; side <= 1; side += 2) {
+            float hx = cx + side * (w * 0.50f - cupW * 0.15f);
+            tmpRect.set(hx - cupW * 0.5f, cupY - cupH * 0.5f, hx + cupW * 0.5f, cupY + cupH * 0.5f);
+            fillPaint.setColor(withAlpha(cupCol, 0.94f));
+            c.drawRoundRect(tmpRect, cupW * 0.5f, cupW * 0.5f, fillPaint);
+            strokePaint.setStrokeWidth(dp(0.7f));
+            strokePaint.setColor(outline);
+            c.drawRoundRect(tmpRect, cupW * 0.5f, cupW * 0.5f, strokePaint);
+            tmpRect.set(hx - cupW * 0.22f, cupY - cupH * 0.24f, hx + cupW * 0.22f, cupY + cupH * 0.24f);
+            fillPaint.setColor(withAlpha(c2, 0.68f));
+            c.drawRoundRect(tmpRect, cupW * 0.22f, cupW * 0.22f, fillPaint);
+        }
+    }
+
+    /**
+     * Akita Neru's iconic long asymmetric electric-yellow side-ponytail sweeping off the left side
+     * of the cover, keeping the right side clean and balanced.
+     */
+    private void drawNeruSidePonytail(Canvas c, RectF rect, AppTheme th) {
+        final Paint fillPaint = ctx.fillPaint;
+        final Paint strokePaint = ctx.strokePaint;
+        final Path wavePath = ctx.wavePath;
+        final float w = rect.width();
+        final float h = rect.height();
+        final boolean isCard = w >= dp(28f);
+        final int c1 = effAccent1(th);
+        final int c2 = effAccent2(th);
+        final int hiCol = lerpColor(c1, Color.rgb(255, 255, 235), 0.40f);
+        final int tipCol = lerpColor(c1, c2, 0.45f);
+        final int outline = rgba(36, 28, 5, 0.80f);
+
+        float tSec = ctx.media.playing ? ((SystemClock.elapsedRealtime() - ctx.animStartMs) * 0.001f) : 0f;
+        float sway = ctx.media.playing ? ((float) Math.sin(tSec * 2.5f) * (isCard ? dp(1.1f) : dp(0.45f))) : 0f;
+        float flare = isCard ? dp(7.6f) : Math.max(dp(3.2f), w * 0.18f);
+        float drop = isCard ? dp(3.8f) : dp(1.6f);
+
+        float rx = rect.left + dp(0.6f);
+        float ry = rect.top + h * (isCard ? 0.10f : 0.17f);
+        float tipX = rect.left - flare * 0.52f + sway;
+        float tipY = rect.bottom + drop;
+
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+
+        // 1. Outer fluttering lock
+        wavePath.reset();
+        wavePath.moveTo(rx, ry + dp(0.6f));
+        wavePath.cubicTo(rect.left - flare * 0.86f, rect.top + h * 0.14f, rect.left - flare * 1.05f + sway * 0.55f, rect.top + h * 0.54f, rect.left - flare * 0.96f + sway * 1.15f, rect.top + h * 0.82f + drop * 0.40f);
+        wavePath.cubicTo(rect.left - flare * 0.66f + sway * 0.35f, rect.top + h * 0.56f, rect.left - flare * 0.44f, rect.top + h * 0.24f, rx, ry + dp(2.6f));
+        wavePath.close();
+        fillPaint.setColor(withAlpha(tipCol, 0.90f));
+        c.drawPath(wavePath, fillPaint);
+        strokePaint.setStrokeWidth(dp(0.55f));
+        strokePaint.setColor(outline);
+        c.drawPath(wavePath, strokePaint);
+
+        // 2. Main fuller long yellow side-ponytail sweep
+        wavePath.reset();
+        wavePath.moveTo(rx, ry);
+        wavePath.cubicTo(rect.left - flare * 0.82f, rect.top + h * 0.10f, rect.left - flare * 0.94f + sway * 0.55f, rect.top + h * 0.68f, tipX, tipY);
+        wavePath.cubicTo(rect.left - flare * 0.26f + sway * 0.25f, rect.top + h * 0.66f, rect.left - flare * 0.20f, rect.top + h * 0.24f, rx + dp(0.4f), ry + dp(3.4f));
+        wavePath.close();
+        fillPaint.setColor(withAlpha(c1, 0.98f));
+        c.drawPath(wavePath, fillPaint);
+        strokePaint.setStrokeWidth(dp(0.68f));
+        strokePaint.setColor(outline);
+        c.drawPath(wavePath, strokePaint);
+
+        // 3. Golden-white anime specular streak
+        strokePaint.setStrokeWidth(isCard ? dp(0.95f) : dp(0.6f));
+        strokePaint.setColor(withAlpha(hiCol, 0.78f));
+        wavePath.reset();
+        wavePath.moveTo(rect.left - flare * 0.28f, rect.top + h * 0.17f);
+        wavePath.cubicTo(rect.left - flare * 0.70f, rect.top + h * 0.24f, rect.left - flare * 0.72f + sway * 0.35f, rect.top + h * 0.54f, rect.left - flare * 0.48f + sway * 0.55f, rect.top + h * 0.80f);
+        c.drawPath(wavePath, strokePaint);
+    }
+
+    /**
+     * Akita Neru foreground accents: angled black-yellow hair-clip on top-left + flip-phone LED pip top-right.
+     */
+    private void drawNeruClipAndLed(Canvas c, RectF rect, boolean isCircle, AppTheme th) {
+        final Paint fillPaint = ctx.fillPaint;
+        final Paint strokePaint = ctx.strokePaint;
+        final RectF tmpRect = ctx.tmpRect;
+        final float w = rect.width();
+        final float h = rect.height();
+        final boolean isCard = w >= dp(28f);
+        final int c1 = effAccent1(th);
+        final int c2 = effAccent2(th);
+
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+
+        float clipW = isCard ? dp(4.8f) : Math.max(dp(2.5f), w * 0.15f);
+        float clipH = clipW * 1.55f;
+        float hx = rect.left + (isCircle ? w * 0.12f : dp(1.2f));
+        float hy = rect.top + (isCircle ? h * 0.17f : dp(2.4f));
+
+        int sc = c.save();
+        c.rotate(-34f, hx, hy);
+        tmpRect.set(hx - clipW * 0.5f, hy - clipH * 0.5f, hx + clipW * 0.5f, hy + clipH * 0.5f);
+        fillPaint.setColor(rgba(15, 15, 20, 0.98f));
+        c.drawRoundRect(tmpRect, dp(1.0f), dp(1.0f), fillPaint);
+        strokePaint.setStrokeWidth(isCard ? dp(1.1f) : dp(0.8f));
+        strokePaint.setColor(withAlpha(c1, 0.98f));
+        c.drawRoundRect(tmpRect, dp(1.0f), dp(1.0f), strokePaint);
+        fillPaint.setColor(withAlpha(c2, 0.92f));
+        c.drawRect(hx - clipW * 0.16f, hy - clipH * 0.26f, hx + clipW * 0.16f, hy + clipH * 0.26f, fillPaint);
+        c.restoreToCount(sc);
+
+        // Miniature flip-phone antenna LED pip on top-right
+        float lx = rect.right - (isCircle ? w * 0.14f : dp(2.2f));
+        float ly = hy + dp(0.6f);
+        float ledR = isCard ? dp(1.75f) : dp(1.25f);
+        fillPaint.setColor(withAlpha(c2, 0.34f));
+        c.drawCircle(lx, ly, ledR + dp(1.1f), fillPaint);
+        fillPaint.setColor(withAlpha(c1, 0.98f));
+        c.drawCircle(lx, ly, ledR, fillPaint);
+    }
+
+    /**
+     * DMC 5 Vergil Cover Frame: Forged Yamato steel bevel + cyan/violet diagonal slashes + 4-pt glint + antique gold Tsuba clasps.
+     */
+    private void drawYamatoSlashFrame(Canvas c, RectF rect, float radius, boolean isCircle, AppTheme th) {
+        final Paint fillPaint = ctx.fillPaint;
+        final Paint strokePaint = ctx.strokePaint;
+        final RectF tmpRect = ctx.tmpRect;
+        final float w = rect.width();
+        final int c1 = effAccent1(th);
+        final int c2 = effAccent2(th);
+        final int gold = rgba(240, 207, 112, 0.96f);
+        final int white = rgba(247, 252, 255, 0.98f);
+        final float sl = Math.max(dp(5.5f), Math.min(dp(12.5f), w * 0.27f));
+
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+
+        // Crisp inner mirror-steel bevel
+        if (!isCircle) {
+            tmpRect.set(rect.left + dp(1.4f), rect.top + dp(1.4f), rect.right - dp(1.4f), rect.bottom - dp(1.4f));
+            strokePaint.setStrokeWidth(dp(0.7f));
+            strokePaint.setColor(rgba(230, 247, 255, 0.42f));
+            c.drawRoundRect(tmpRect, Math.max(dp(1.2f), radius - dp(1.2f)), Math.max(dp(1.2f), radius - dp(1.2f)), strokePaint);
+        }
+
+        // Top-left spectral cyan Yamato blade slash + white core + 4-pt glint star
+        drawTri(c, rect.left - dp(1.8f), rect.top + sl, rect.left - dp(1.8f), rect.top - dp(1.8f), rect.left + sl, rect.top - dp(1.8f), withAlpha(c1, 0.28f));
+        strokePaint.setStrokeCap(Paint.Cap.ROUND);
+        strokePaint.setStrokeWidth(dp(2.0f));
+        strokePaint.setColor(withAlpha(c1, 0.98f));
+        c.drawLine(rect.left - dp(1.6f), rect.top + sl, rect.left + sl, rect.top - dp(1.6f), strokePaint);
+        strokePaint.setStrokeWidth(dp(0.85f));
+        strokePaint.setColor(white);
+        c.drawLine(rect.left - dp(0.6f), rect.top + sl * 0.84f, rect.left + sl * 0.84f, rect.top - dp(0.6f), strokePaint);
+        float gx = rect.left + sl * 0.36f, gy = rect.top + sl * 0.36f - dp(0.8f);
+        float gs = Math.max(dp(2.0f), Math.min(dp(3.8f), w * 0.085f));
+        strokePaint.setStrokeWidth(dp(0.75f));
+        c.drawLine(gx - gs, gy, gx + gs, gy, strokePaint);
+        c.drawLine(gx, gy - gs, gx, gy + gs, strokePaint);
+
+        // Bottom-right SDT royal violet counter-slash + white core
+        drawTri(c, rect.right - sl, rect.bottom + dp(1.8f), rect.right + dp(1.8f), rect.bottom + dp(1.8f), rect.right + dp(1.8f), rect.bottom - sl, withAlpha(c2, 0.28f));
+        strokePaint.setStrokeWidth(dp(2.0f));
+        strokePaint.setColor(withAlpha(c2, 0.96f));
+        c.drawLine(rect.right - sl, rect.bottom + dp(1.6f), rect.right + dp(1.6f), rect.bottom - sl, strokePaint);
+        strokePaint.setStrokeWidth(dp(0.85f));
+        strokePaint.setColor(white);
+        c.drawLine(rect.right - sl * 0.84f, rect.bottom + dp(0.6f), rect.right + dp(0.6f), rect.bottom - sl * 0.84f, strokePaint);
+
+        // Antique gold Tsuba corner clasps at top-right & bottom-left
+        float arm = Math.max(dp(2.8f), Math.min(dp(6.0f), w * 0.14f));
+        strokePaint.setStrokeWidth(dp(1.25f));
+        strokePaint.setColor(gold);
+        c.drawLine(rect.right - arm, rect.top - dp(0.7f), rect.right + dp(0.7f), rect.top - dp(0.7f), strokePaint);
+        c.drawLine(rect.right + dp(0.7f), rect.top - dp(0.7f), rect.right + dp(0.7f), rect.top + arm, strokePaint);
+        c.drawLine(rect.left - dp(0.7f), rect.bottom - arm, rect.left - dp(0.7f), rect.bottom + dp(0.7f), strokePaint);
+        c.drawLine(rect.left - dp(0.7f), rect.bottom + dp(0.7f), rect.left + arm, rect.bottom + dp(0.7f), strokePaint);
+        fillPaint.setColor(gold);
+        c.drawCircle(rect.right + dp(0.4f), rect.top - dp(0.4f), dp(1.05f), fillPaint);
+        c.drawCircle(rect.left - dp(0.4f), rect.bottom + dp(0.4f), dp(1.05f), fillPaint);
+
+        // Card mode: top & bottom diamond katana crest pips
+        if (!isCircle) {
+            float cx = rect.centerX();
+            drawTri(c, cx - dp(3.6f), rect.top - dp(0.4f), cx, rect.top - dp(2.8f), cx + dp(3.6f), rect.top - dp(0.4f), withAlpha(c1, 0.95f));
+            drawTri(c, cx - dp(3.6f), rect.bottom + dp(0.4f), cx, rect.bottom + dp(2.8f), cx + dp(3.6f), rect.bottom + dp(0.4f), withAlpha(c2, 0.95f));
+        }
+    }
+
+    /**
+     * DMC 5 Dante Cover Frame: Brushed gunmetal inner bevel + sculpted SDT winged horns + molten claw clasps.
+     */
+    private void drawDevilCrestFrame(Canvas c, RectF rect, float radius, boolean isCircle, AppTheme th) {
+        final Paint fillPaint = ctx.fillPaint;
+        final Paint strokePaint = ctx.strokePaint;
+        final RectF tmpRect = ctx.tmpRect;
+        final float w = rect.width();
+        final int c1 = effAccent1(th);
+        final int c2 = effAccent2(th);
+        final int gm = rgba(204, 209, 222, 0.78f);
+        final int dk = rgba(61, 10, 15, 0.96f);
+        final float sp = Math.max(dp(3.8f), Math.min(dp(8.4f), w * 0.19f));
+
+        fillPaint.setShader(null);
+        strokePaint.setShader(null);
+
+        if (!isCircle) {
+            tmpRect.set(rect.left + dp(0.8f), rect.top + dp(0.8f), rect.right - dp(0.8f), rect.bottom - dp(0.8f));
+            strokePaint.setStrokeWidth(dp(0.75f));
+            strokePaint.setColor(gm);
+            c.drawRoundRect(tmpRect, Math.max(dp(1.5f), radius - dp(0.6f)), Math.max(dp(1.5f), radius - dp(0.6f)), strokePaint);
+        }
+
+        // Upper-left sculpted SDT winged horn
+        drawTri(c, rect.left - dp(1.4f), rect.top + sp, rect.left - dp(2.2f), rect.top - dp(2.4f), rect.left + sp * 0.92f, rect.top - dp(1.2f), dk);
+        drawTri(c, rect.left - dp(1.0f), rect.top + sp * 0.84f, rect.left - dp(1.8f), rect.top - dp(1.8f), rect.left + sp * 0.82f, rect.top - dp(0.8f), withAlpha(c1, 0.98f));
+        strokePaint.setStrokeWidth(dp(0.8f));
+        strokePaint.setColor(withAlpha(c2, 0.96f));
+        c.drawLine(rect.left - dp(1.6f), rect.top - dp(1.6f), rect.left + sp * 0.76f, rect.top - dp(0.65f), strokePaint);
+        fillPaint.setColor(gm);
+        c.drawCircle(rect.left + dp(1.3f), rect.top + dp(1.3f), dp(0.85f), fillPaint);
+
+        // Upper-right sculpted SDT winged horn
+        drawTri(c, rect.right + dp(1.4f), rect.top + sp, rect.right + dp(2.2f), rect.top - dp(2.4f), rect.right - sp * 0.92f, rect.top - dp(1.2f), dk);
+        drawTri(c, rect.right + dp(1.0f), rect.top + sp * 0.84f, rect.right + dp(1.8f), rect.top - dp(1.8f), rect.right - sp * 0.82f, rect.top - dp(0.8f), withAlpha(c1, 0.98f));
+        c.drawLine(rect.right + dp(1.6f), rect.top - dp(1.6f), rect.right - sp * 0.76f, rect.top - dp(0.65f), strokePaint);
+        c.drawCircle(rect.right - dp(1.3f), rect.top + dp(1.3f), dp(0.85f), fillPaint);
+
+        // Lower molten claw-clasps
+        drawTri(c, rect.left - dp(1.0f), rect.bottom - sp * 0.72f, rect.left - dp(1.3f), rect.bottom + dp(1.4f), rect.left + sp * 0.74f, rect.bottom + dp(1.0f), withAlpha(c2, 0.96f));
+        drawTri(c, rect.right + dp(1.0f), rect.bottom - sp * 0.72f, rect.right + dp(1.3f), rect.bottom + dp(1.4f), rect.right - sp * 0.74f, rect.bottom + dp(1.0f), withAlpha(c2, 0.96f));
     }
 }

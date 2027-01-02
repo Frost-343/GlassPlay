@@ -59,13 +59,19 @@ public class MediaListenerService extends NotificationListenerService {
 
     private static String cachedTrackKey = "";
     private static Bitmap cachedArt = null;
+    private static long cachedArtHash = 0L;
     private static int cachedAccent1 = ColorExtractor.DEFAULT_ACCENT1;
     private static int cachedAccent2 = ColorExtractor.DEFAULT_ACCENT2;
+    private static int cachedAmbient = ColorExtractor.DEFAULT_AMBIENT;
+    private static boolean cachedAchromatic = false;
     private static int artRetryCount = 0;
+    private static long trackChangedAtMs = 0L;
+    private static boolean forceArtRecheck = false;
 
     private static final Runnable ART_RETRY_TASK = () -> {
-        if (activeController != null && cachedArt == null && artRetryCount < 3) {
+        if (activeController != null && artRetryCount < 4) {
             artRetryCount++;
+            forceArtRecheck = true;
             publishCurrentState();
         }
     };
@@ -300,6 +306,7 @@ public class MediaListenerService extends NotificationListenerService {
         if (!relevantPkg) return;
 
         MediaArtExtractor.cacheArtFromNotification(appContext, sbn);
+        forceArtRecheck = true;
         requestRefresh();
     }
 
@@ -432,6 +439,7 @@ public class MediaListenerService extends NotificationListenerService {
                     @Override
                     public void onMetadataChanged(MediaMetadata metadata) {
                         if (isActiveToken(tokenRef)) {
+                            forceArtRecheck = true;
                             publishCurrentState();
                         } else if (activeController == null) {
                             refreshSessionsInternal();
@@ -593,8 +601,12 @@ public class MediaListenerService extends NotificationListenerService {
         if (activeController == null) {
             cachedTrackKey = "";
             cachedArt = null;
+            cachedArtHash = 0L;
             cachedAccent1 = ColorExtractor.DEFAULT_ACCENT1;
             cachedAccent2 = ColorExtractor.DEFAULT_ACCENT2;
+            cachedAmbient = ColorExtractor.DEFAULT_AMBIENT;
+            cachedAchromatic = false;
+            forceArtRecheck = false;
             MAIN_HANDLER.removeCallbacks(ART_RETRY_TASK);
             next = MediaState.idle();
         } else {
@@ -645,31 +657,52 @@ public class MediaListenerService extends NotificationListenerService {
 
             String trackKey = activePkg + "|" + title + "|" + artist + "|" + durationMs;
             boolean trackChanged = !trackKey.equals(cachedTrackKey);
+            long nowMs = SystemClock.elapsedRealtime();
             if (trackChanged) {
                 artRetryCount = 0;
+                trackChangedAtMs = nowMs;
                 MAIN_HANDLER.removeCallbacks(ART_RETRY_TASK);
             }
-            if (trackChanged || cachedArt == null) {
+            boolean inVerifyWindow = (nowMs - trackChangedAtMs) < 3200L;
+            boolean shouldCheckArt = trackChanged || cachedArt == null || forceArtRecheck || inVerifyWindow;
+            forceArtRecheck = false;
+            if (shouldCheckArt) {
                 Bitmap art = MediaArtExtractor.extractScaledArt(appContext, activeService, meta, activePkg, title);
-                if (art != null || trackChanged) {
+                long newHash = computeArtFingerprint(art);
+                boolean artUpdated = (art != null && newHash != cachedArtHash)
+                        || (art == null && trackChanged);
+                if (artUpdated) {
                     cachedArt = art;
+                    cachedArtHash = (art != null) ? newHash : 0L;
                     if (cachedArt != null) {
-                        int[] pal = ColorExtractor.extractDualPalette(cachedArt);
-                        cachedAccent1 = pal[0];
-                        cachedAccent2 = pal[1];
-                        MAIN_HANDLER.removeCallbacks(ART_RETRY_TASK);
+                        ColorExtractor.CoverPalette pal = ColorExtractor.extractCoverPalette(cachedArt);
+                        cachedAccent1 = pal.primary;
+                        cachedAccent2 = pal.secondary;
+                        cachedAmbient = pal.ambient;
+                        cachedAchromatic = pal.isAchromatic;
                     } else {
                         cachedAccent1 = ColorExtractor.DEFAULT_ACCENT1;
                         cachedAccent2 = ColorExtractor.DEFAULT_ACCENT2;
+                        cachedAmbient = ColorExtractor.DEFAULT_AMBIENT;
+                        cachedAchromatic = false;
                     }
                 }
                 cachedTrackKey = trackKey;
             }
 
             boolean connected = !title.isEmpty() || playing || paused || buffering;
-            if (connected && cachedArt == null && artRetryCount < 3) {
-                MAIN_HANDLER.removeCallbacks(ART_RETRY_TASK);
-                MAIN_HANDLER.postDelayed(ART_RETRY_TASK, artRetryCount == 0 ? 350L : 1000L);
+            if (connected) {
+                if (cachedArt == null && artRetryCount < 4) {
+                    MAIN_HANDLER.removeCallbacks(ART_RETRY_TASK);
+                    MAIN_HANDLER.postDelayed(ART_RETRY_TASK, artRetryCount == 0 ? 350L : 850L);
+                } else if (trackChanged && cachedArt != null) {
+                    // Delayed cover verify: players like Spotify often push old art first, then the real cover 0.5-1.5s later
+                    MAIN_HANDLER.removeCallbacks(ART_RETRY_TASK);
+                    MAIN_HANDLER.postDelayed(ART_RETRY_TASK, 750L);
+                } else if (inVerifyWindow && artRetryCount == 1) {
+                    MAIN_HANDLER.removeCallbacks(ART_RETRY_TASK);
+                    MAIN_HANDLER.postDelayed(ART_RETRY_TASK, 1400L);
+                }
             }
             next = new MediaState(
                     connected,
@@ -683,6 +716,8 @@ public class MediaListenerService extends NotificationListenerService {
                     cachedArt,
                     cachedAccent1,
                     cachedAccent2,
+                    cachedAmbient,
+                    cachedAchromatic,
                     activePkg,
                     playerLabel,
                     speed
@@ -694,5 +729,23 @@ public class MediaListenerService extends NotificationListenerService {
         if (l != null) {
             MAIN_HANDLER.post(() -> l.onMediaStateChanged(next));
         }
+    }
+
+    private static long computeArtFingerprint(Bitmap bmp) {
+        if (bmp == null || bmp.isRecycled()) return 0L;
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        if (w <= 0 || h <= 0) return 0L;
+        long hash = 1469598103934665603L;
+        for (int gy = 0; gy < 4; gy++) {
+            int py = Math.min(h - 1, (gy * h) / 4 + h / 8);
+            for (int gx = 0; gx < 4; gx++) {
+                int px = Math.min(w - 1, (gx * w) / 4 + w / 8);
+                int c = bmp.getPixel(px, py);
+                hash ^= (c & 0xFFFFFFFFL);
+                hash *= 1099511628211L;
+            }
+        }
+        return hash == 0L ? 1L : hash;
     }
 }

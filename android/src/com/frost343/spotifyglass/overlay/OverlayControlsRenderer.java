@@ -82,10 +82,22 @@ final class OverlayControlsRenderer {
             if (th.button == AppTheme.ButtonStyle.MIKU_SYNTH || th.button == AppTheme.ButtonStyle.SPOTIFY_SOLID
                     || th.button == AppTheme.ButtonStyle.WA_CIRCLE || th.button == AppTheme.ButtonStyle.ZZZ_CHUNKY
                     || th.button == AppTheme.ButtonStyle.ASTRAL_GOLD || th.button == AppTheme.ButtonStyle.TAC_SWITCH
-                    || th.button == AppTheme.ButtonStyle.SKILL_HEX) {
+                    || th.button == AppTheme.ButtonStyle.SKILL_HEX
+                    || th.button == AppTheme.ButtonStyle.TETO_DRILL || th.button == AppTheme.ButtonStyle.NERU_KEY) {
                 bg = withAlpha(c1, 0.92f);
-                bd = withAlpha(th.button == AppTheme.ButtonStyle.MIKU_SYNTH ? c2 : c1, 0.95f);
+                boolean altBd = (th.button == AppTheme.ButtonStyle.MIKU_SYNTH
+                        || th.button == AppTheme.ButtonStyle.TETO_DRILL
+                        || th.button == AppTheme.ButtonStyle.NERU_KEY);
+                bd = withAlpha(altBd ? c2 : c1, 0.95f);
                 fg = Color.rgb(12, 16, 22);
+            } else if (th.button == AppTheme.ButtonStyle.YAMATO_HILT) {
+                bg = rgba(15, 28, 51, 0.94f);
+                bd = withAlpha(c1, 0.95f);
+                fg = rgba(240, 250, 255, 0.99f);
+            } else if (th.button == AppTheme.ButtonStyle.DEVIL_TRIGGER) {
+                bg = withAlpha(lerpColor(Color.rgb(24, 6, 8), c1, 0.56f), 0.95f);
+                bd = withAlpha(c2, 0.95f);
+                fg = rgba(248, 242, 232, 0.99f);
             } else if (th.button == AppTheme.ButtonStyle.YT_PLAYER) {
                 bg = rgba(255, 255, 255, 0.94f);
                 bd = Color.WHITE;
@@ -330,6 +342,58 @@ final class OverlayControlsRenderer {
                 fg = th.textMain;
                 sw = dp(0.95f);
             }
+        } else if (th.button == AppTheme.ButtonStyle.TETO_DRILL) {
+            int c2 = effAccent2(th);
+            if (isPlay) {
+                bg = withAlpha(acc, 0.96f);
+                bd = withAlpha(c2, 0.96f);
+                fg = Color.rgb(26, 8, 13);
+                sw = dp(1.3f);
+            } else {
+                bg = active ? withAlpha(acc, 0.36f) : ctx.retintColor(rgba(36, 15, 25, surfaceAlphaVal(0.86f, op)), sBg, 0.85f);
+                bd = active ? withAlpha(c2, 0.94f) : withAlpha(c2, 0.56f);
+                fg = th.textMain;
+                sw = dp(1.0f);
+            }
+        } else if (th.button == AppTheme.ButtonStyle.NERU_KEY) {
+            int c2 = effAccent2(th);
+            if (isPlay) {
+                bg = withAlpha(acc, 0.96f);
+                bd = withAlpha(c2, 0.94f);
+                fg = Color.rgb(15, 15, 20);
+                sw = dp(1.3f);
+            } else {
+                bg = active ? withAlpha(acc, 0.34f) : ctx.retintColor(rgba(23, 23, 28, surfaceAlphaVal(0.88f, op)), sBg, 0.85f);
+                bd = active ? withAlpha(c2, 0.94f) : withAlpha(acc, 0.56f);
+                fg = th.textMain;
+                sw = dp(1.05f);
+            }
+        } else if (th.button == AppTheme.ButtonStyle.YAMATO_HILT) {
+            int c2 = effAccent2(th);
+            if (isPlay) {
+                bg = rgba(15, 28, 51, 0.95f);
+                bd = withAlpha(acc, 0.96f);
+                fg = rgba(240, 250, 255, 0.99f);
+                sw = dp(1.35f);
+            } else {
+                bg = active ? withAlpha(acc, 0.34f) : ctx.retintColor(rgba(13, 20, 38, surfaceAlphaVal(0.88f, op)), sBg, 0.85f);
+                bd = active ? withAlpha(c2, 0.94f) : withAlpha(acc, 0.54f);
+                fg = th.textMain;
+                sw = dp(1.0f);
+            }
+        } else if (th.button == AppTheme.ButtonStyle.DEVIL_TRIGGER) {
+            int c2 = effAccent2(th);
+            if (isPlay) {
+                bg = withAlpha(lerpColor(Color.rgb(18, 5, 6), acc, 0.54f), 0.96f);
+                bd = withAlpha(c2, 0.96f);
+                fg = rgba(247, 242, 232, 0.99f);
+                sw = dp(1.35f);
+            } else {
+                bg = active ? withAlpha(acc, 0.38f) : ctx.retintColor(rgba(26, 14, 17, surfaceAlphaVal(0.88f, op)), sBg, 0.85f);
+                bd = active ? withAlpha(c2, 0.94f) : rgba(173, 178, 191, 0.52f);
+                fg = th.textMain;
+                sw = dp(0.95f);
+            }
         } else if (th.button == AppTheme.ButtonStyle.AERO_ORB) {
             int c2 = effAccent2(th);
             if (isPlay) {
@@ -377,12 +441,24 @@ final class OverlayControlsRenderer {
                 || th.button == AppTheme.ButtonStyle.DISCORD_FLAT
                 || th.button == AppTheme.ButtonStyle.STONE_BLOCK
                 || th.button == AppTheme.ButtonStyle.TAC_SWITCH
-                || (th.button == AppTheme.ButtonStyle.MIKU_SYNTH && !isPlay)) {
+                || (th.button == AppTheme.ButtonStyle.MIKU_SYNTH && !isPlay)
+                || (th.button == AppTheme.ButtonStyle.TETO_DRILL && !isPlay)
+                || th.button == AppTheme.ButtonStyle.NERU_KEY
+                || (th.button == AppTheme.ButtonStyle.YAMATO_HILT && !isPlay)
+                || (th.button == AppTheme.ButtonStyle.DEVIL_TRIGGER && !isPlay)) {
             float br;
             if (th.button == AppTheme.ButtonStyle.CYBER_SQUARE || th.button == AppTheme.ButtonStyle.TACTILE_KEY) {
                 br = dp(3.2f);
             } else if (th.button == AppTheme.ButtonStyle.HYPER_PILL) {
                 br = isPlay ? dp(10.5f) : dp(7.5f);
+            } else if (th.button == AppTheme.ButtonStyle.TETO_DRILL) {
+                br = Math.min(rect.width(), rect.height()) * 0.42f;
+            } else if (th.button == AppTheme.ButtonStyle.NERU_KEY) {
+                br = isPlay ? dp(5.2f) : dp(3.4f);
+            } else if (th.button == AppTheme.ButtonStyle.YAMATO_HILT) {
+                br = dp(3.5f);
+            } else if (th.button == AppTheme.ButtonStyle.DEVIL_TRIGGER) {
+                br = dp(4.5f);
             } else if (th.button == AppTheme.ButtonStyle.ZZZ_CHUNKY || th.button == AppTheme.ButtonStyle.DISCORD_FLAT
                     || th.button == AppTheme.ButtonStyle.MIKU_SYNTH) {
                 br = dp(6.2f);
@@ -485,6 +561,44 @@ final class OverlayControlsRenderer {
                     fillPaint.setColor(media.playing ? withAlpha(acc, 0.98f) : rgba(232, 168, 72, 0.32f));
                     c.drawCircle(cx, rect.top + dp(3.6f), dp(1.3f), fillPaint);
                 }
+            } else if (th.button == AppTheme.ButtonStyle.TETO_DRILL) {
+                int c2 = effAccent2(th);
+                fillPaint.setColor(withAlpha(c2, active ? 0.98f : 0.72f));
+                c.drawRoundRect(cx - dp(3.0f), rect.bottom - dp(2.4f), cx + dp(3.0f), rect.bottom - dp(1.2f), dp(0.6f), dp(0.6f), fillPaint);
+            } else if (th.button == AppTheme.ButtonStyle.NERU_KEY) {
+                int c2 = effAccent2(th);
+                if (isPlay) {
+                    // 4 directional Keitai D-Pad tick notches (N/S/E/W)
+                    fillPaint.setColor(rgba(15, 15, 20, 0.72f));
+                    c.drawRect(cx - dp(2.4f), rect.top + dp(1.8f), cx + dp(2.4f), rect.top + dp(2.8f), fillPaint);
+                    c.drawRect(cx - dp(2.4f), rect.bottom - dp(2.8f), cx + dp(2.4f), rect.bottom - dp(1.8f), fillPaint);
+                    c.drawRect(rect.left + dp(1.8f), cy - dp(2.4f), rect.left + dp(2.8f), cy + dp(2.4f), fillPaint);
+                    c.drawRect(rect.right - dp(2.8f), cy - dp(2.4f), rect.right - dp(1.8f), cy + dp(2.4f), fillPaint);
+                } else {
+                    strokePaint.setStrokeWidth(dp(0.75f));
+                    strokePaint.setColor(withAlpha(acc, 0.45f));
+                    c.drawLine(rect.left + dp(2.5f), rect.top + dp(0.9f), rect.right - dp(2.5f), rect.top + dp(0.9f), strokePaint);
+                    fillPaint.setColor(withAlpha(active ? c2 : acc, 0.84f));
+                    c.drawRect(cx - dp(3.8f), rect.bottom - dp(2.5f), cx + dp(3.8f), rect.bottom - dp(1.3f), fillPaint);
+                }
+            } else if (th.button == AppTheme.ButtonStyle.YAMATO_HILT) {
+                int c2 = effAccent2(th);
+                strokePaint.setStrokeWidth(dp(0.8f));
+                strokePaint.setColor(rgba(240, 252, 255, 0.50f));
+                c.drawLine(rect.left + dp(2.8f), rect.top + dp(0.9f), rect.right - dp(2.8f), rect.top + dp(0.9f), strokePaint);
+                // Gold top-left & SDT violet bottom-right corner bevel slashes
+                strokePaint.setStrokeWidth(dp(1.0f));
+                strokePaint.setColor(rgba(240, 207, 112, 0.92f));
+                c.drawLine(rect.left + dp(0.9f), rect.top + dp(3.8f), rect.left + dp(3.8f), rect.top + dp(0.9f), strokePaint);
+                strokePaint.setColor(withAlpha(c2, 0.90f));
+                c.drawLine(rect.right - dp(3.8f), rect.bottom - dp(0.9f), rect.right - dp(0.9f), rect.bottom - dp(3.8f), strokePaint);
+            } else if (th.button == AppTheme.ButtonStyle.DEVIL_TRIGGER) {
+                int c2 = effAccent2(th);
+                strokePaint.setStrokeWidth(dp(0.75f));
+                strokePaint.setColor(rgba(235, 238, 245, 0.45f));
+                c.drawLine(rect.left + dp(3.8f), rect.top + dp(1.0f), rect.right - dp(3.8f), rect.top + dp(1.0f), strokePaint);
+                fillPaint.setColor(withAlpha(active ? c2 : acc, 0.90f));
+                c.drawRect(cx - dp(3.8f), rect.bottom - dp(2.4f), cx + dp(3.8f), rect.bottom - dp(1.2f), fillPaint);
             }
         } else {
             if (Color.alpha(bg) > 0) {
@@ -581,6 +695,59 @@ final class OverlayControlsRenderer {
                 tmpRect.set(cx - r * 0.58f, cy - r * 0.68f, cx + r * 0.58f, cy - r * 0.06f);
                 fillPaint.setColor(rgba(255, 255, 255, 0.24f));
                 c.drawOval(tmpRect, fillPaint);
+            } else if (th.button == AppTheme.ButtonStyle.TETO_DRILL && isPlay) {
+                // Tailored Brass & Crimson Coat-Button Medallion with 4 cardinal studs
+                int c2 = effAccent2(th);
+                strokePaint.setStrokeWidth(dp(1.4f));
+                strokePaint.setColor(withAlpha(c2, 0.92f));
+                c.drawCircle(cx, cy, r + dp(0.8f), strokePaint);
+                strokePaint.setStrokeWidth(dp(0.75f));
+                strokePaint.setColor(withAlpha(c2, 0.58f));
+                c.drawCircle(cx, cy, Math.max(dp(2f), r - dp(2.3f)), strokePaint);
+                fillPaint.setColor(rgba(255, 245, 219, 0.96f));
+                for (int k = 0; k < 4; k++) {
+                    double a = k * Math.PI * 0.5;
+                    c.drawCircle(cx + (float) Math.cos(a) * (r + dp(0.5f)), cy + (float) Math.sin(a) * (r + dp(0.5f)), dp(0.95f), fillPaint);
+                }
+            } else if (th.button == AppTheme.ButtonStyle.YAMATO_HILT && isPlay) {
+                // Authentic DMC 5 Yamato Tsuba (katana guard) medallion with gold rim, hitsu-ana slots & 4 cardinal diamonds
+                int c2 = effAccent2(th);
+                int gold = rgba(240, 207, 112, 0.94f);
+                strokePaint.setStrokeWidth(dp(0.95f));
+                strokePaint.setColor(withAlpha(c2, 0.65f));
+                c.drawCircle(cx, cy, r + dp(1.6f), strokePaint);
+                strokePaint.setStrokeWidth(dp(1.1f));
+                strokePaint.setColor(gold);
+                c.drawCircle(cx, cy, Math.max(dp(2f), r - dp(1.8f)), strokePaint);
+                // Twin carved hitsu-ana guard slots
+                float hix = r * 0.68f, hih = r * 0.30f;
+                strokePaint.setStrokeWidth(dp(1.15f));
+                strokePaint.setColor(withAlpha(acc, 0.84f));
+                c.drawLine(cx - hix, cy - hih, cx - hix, cy + hih, strokePaint);
+                c.drawLine(cx + hix, cy - hih, cx + hix, cy + hih, strokePaint);
+                // 4 cardinal diamond guard studs (N/S gold, E/W silver)
+                float ds = dp(1.35f);
+                for (int k = 0; k < 4; k++) {
+                    double a = k * Math.PI * 0.5;
+                    float nx = cx + (float) Math.cos(a) * (r - dp(0.6f));
+                    float ny = cy + (float) Math.sin(a) * (r - dp(0.6f));
+                    int sc = (k % 2 == 0) ? gold : rgba(245, 252, 255, 0.96f);
+                    drawTri(c, nx, ny - ds, nx + ds, ny, nx, ny + ds, sc);
+                    drawTri(c, nx, ny - ds, nx, ny + ds, nx - ds, ny, sc);
+                }
+            } else if (th.button == AppTheme.ButtonStyle.DEVIL_TRIGGER && isPlay) {
+                // Sculpted DSD Core Medallion: molten outer rim + silver inner ring + 4 cardinal rib notches
+                int c2 = effAccent2(th);
+                fillPaint.setColor(withAlpha(c2, 0.22f));
+                c.drawCircle(cx, cy, r + dp(2.2f), fillPaint);
+                strokePaint.setStrokeWidth(dp(0.8f));
+                strokePaint.setColor(rgba(209, 214, 224, 0.64f));
+                c.drawCircle(cx, cy, Math.max(dp(2f), r - dp(2.3f)), strokePaint);
+                int rib = withAlpha(acc, 0.98f);
+                drawTri(c, cx, cy - r - dp(1.0f), cx + dp(1.8f), cy - r + dp(1.7f), cx - dp(1.8f), cy - r + dp(1.7f), rib);
+                drawTri(c, cx, cy + r + dp(1.0f), cx + dp(1.8f), cy + r - dp(1.7f), cx - dp(1.8f), cy + r - dp(1.7f), rib);
+                drawTri(c, cx - r - dp(1.0f), cy, cx - r + dp(1.7f), cy - dp(1.8f), cx - r + dp(1.7f), cy + dp(1.8f), rib);
+                drawTri(c, cx + r + dp(1.0f), cy, cx + r - dp(1.7f), cy - dp(1.8f), cx + r - dp(1.7f), cy + dp(1.8f), rib);
             } else if (th.button == AppTheme.ButtonStyle.SOFT_PILL) {
                 // Catppuccin pastel top sheen + soft mauve play halo
                 tmpRect.set(cx - r * 0.60f, cy - r * 0.70f, cx + r * 0.60f, cy - r * 0.10f);

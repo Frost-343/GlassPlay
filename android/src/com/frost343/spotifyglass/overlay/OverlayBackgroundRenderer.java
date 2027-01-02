@@ -26,6 +26,8 @@ public final class OverlayBackgroundRenderer {
     private final BgClassicRenderer classic;
     private final BgStylizedRenderer stylized;
     private final BgGamingRenderer gaming;
+    private final BgVocaloidRenderer vocaloid;
+    private final BgDmc5Renderer dmc5;
 
     private Bitmap bgCacheBitmap;
     private Canvas bgCacheCanvas;
@@ -35,6 +37,7 @@ public final class OverlayBackgroundRenderer {
     private int bgCacheEdgeSide = -1;
     private int bgCacheC1 = 0;
     private int bgCacheC2 = 0;
+    private int bgCacheAmb = 0;
     private float bgCacheOp = -1f;
     private int bgCacheTintLevel = -1;
     private int bgCacheThemeId = -1;
@@ -46,6 +49,8 @@ public final class OverlayBackgroundRenderer {
         this.classic = new BgClassicRenderer(ctx);
         this.stylized = new BgStylizedRenderer(ctx);
         this.gaming = new BgGamingRenderer(ctx);
+        this.vocaloid = new BgVocaloidRenderer(ctx);
+        this.dmc5 = new BgDmc5Renderer(ctx);
     }
 
     public void releaseBgCache() {
@@ -104,10 +109,11 @@ public final class OverlayBackgroundRenderer {
 
         // Rebuild offscreen static shell background only when size/mode/theme/color/opacity/tint change
         float cardHDp = ctx.prefs.cardHeightDp;
+        int curAmb = ctx.curAmbient;
         boolean bgDirty = (bgCacheBitmap == null || bgCacheBitmap.isRecycled()
                 || iw != bgCacheW || ih != bgCacheH
                 || mode != bgCacheMode || ctx.prefs.edgeSide != bgCacheEdgeSide
-                || c1 != bgCacheC1 || c2 != bgCacheC2
+                || c1 != bgCacheC1 || c2 != bgCacheC2 || curAmb != bgCacheAmb
                 || Math.abs(op - bgCacheOp) >= 0.005f
                 || tintLevel != bgCacheTintLevel || th.id != bgCacheThemeId
                 || Math.abs(cardHDp - bgCacheCardH) >= 0.5f);
@@ -127,6 +133,7 @@ public final class OverlayBackgroundRenderer {
             bgCacheEdgeSide = ctx.prefs.edgeSide;
             bgCacheC1 = c1;
             bgCacheC2 = c2;
+            bgCacheAmb = curAmb;
             bgCacheOp = op;
             bgCacheTintLevel = tintLevel;
             bgCacheThemeId = th.id;
@@ -168,7 +175,11 @@ public final class OverlayBackgroundRenderer {
 
                 if (!classic.draw(bgCanvas, w, h, corner, th, c1, c2, opNorm, washOp, glowOp, panelOp, texOp)) {
                     if (!stylized.draw(bgCanvas, w, h, corner, th, c1, c2, opNorm, washOp, glowOp, panelOp, texOp)) {
-                        gaming.draw(bgCanvas, w, h, corner, th, c1, c2, opNorm, washOp, glowOp, panelOp, texOp);
+                        if (!gaming.draw(bgCanvas, w, h, corner, th, c1, c2, opNorm, washOp, glowOp, panelOp, texOp)) {
+                            if (!vocaloid.draw(bgCanvas, w, h, corner, th, c1, c2, opNorm, washOp, glowOp, panelOp, texOp)) {
+                                dmc5.draw(bgCanvas, w, h, corner, th, c1, c2, opNorm, washOp, glowOp, panelOp, texOp);
+                            }
+                        }
                     }
                 }
             }
@@ -345,22 +356,68 @@ public final class OverlayBackgroundRenderer {
         if (isEdge) canvas.drawPath(clipPath, strokePaint);
         else canvas.drawRoundRect(outerRect, lastCorner, lastCorner, strokePaint);
 
-        // 5b. Cyberpunk HUD Corner L-Brackets (Tokyo theme)
-        if (th.bg == AppTheme.BgStyle.CYBER_HUD && ctx.mode != Mode.EDGE_TAB) {
-            float arm = ctx.dp(9f);
-            float pad = ctx.dp(1.5f);
-            strokePaint.setShader(null);
-            strokePaint.setStrokeWidth(ctx.dp(1.6f));
-            strokePaint.setColor(withAlpha(c1, 0.96f));
-            canvas.drawLine(pad, pad + arm, pad, pad, strokePaint);
-            canvas.drawLine(pad, pad, pad + arm, pad, strokePaint);
-            canvas.drawLine(w - pad - arm, h - pad, w - pad, h - pad, strokePaint);
-            canvas.drawLine(w - pad, h - pad, w - pad, h - pad - arm, strokePaint);
-            strokePaint.setColor(withAlpha(c2, 0.96f));
-            canvas.drawLine(w - pad - arm, pad, w - pad, pad, strokePaint);
-            canvas.drawLine(w - pad, pad, w - pad, pad + arm, strokePaint);
-            canvas.drawLine(pad, h - pad - arm, pad, h - pad, strokePaint);
-            canvas.drawLine(pad, h - pad, pad + arm, h - pad, strokePaint);
+        // 5b. Cyberpunk HUD / DMC5 / Vocaloid Corner Rim Accents
+        if (ctx.mode != Mode.EDGE_TAB) {
+            if (th.bg == AppTheme.BgStyle.CYBER_HUD) {
+                float arm = ctx.dp(9f);
+                float pad = ctx.dp(1.5f);
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(ctx.dp(1.6f));
+                strokePaint.setColor(withAlpha(c1, 0.96f));
+                canvas.drawLine(pad, pad + arm, pad, pad, strokePaint);
+                canvas.drawLine(pad, pad, pad + arm, pad, strokePaint);
+                canvas.drawLine(w - pad - arm, h - pad, w - pad, h - pad, strokePaint);
+                canvas.drawLine(w - pad, h - pad, w - pad, h - pad - arm, strokePaint);
+                strokePaint.setColor(withAlpha(c2, 0.96f));
+                canvas.drawLine(w - pad - arm, pad, w - pad, pad, strokePaint);
+                canvas.drawLine(w - pad, pad, w - pad, pad + arm, strokePaint);
+                canvas.drawLine(pad, h - pad - arm, pad, h - pad, strokePaint);
+                canvas.drawLine(pad, h - pad, pad + arm, h - pad, strokePaint);
+            } else if (th.bg == AppTheme.BgStyle.YAMATO_RIFT) {
+                // Vergil antique gold corner clasps & spectral slash corners
+                float arm = ctx.dp(7.5f);
+                float pad = ctx.dp(1.6f);
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(ctx.dp(1.4f));
+                strokePaint.setColor(rgba(235, 201, 112, 0.90f));
+                canvas.drawLine(pad, pad + arm, pad, pad, strokePaint);
+                canvas.drawLine(pad, pad, pad + arm, pad, strokePaint);
+                canvas.drawLine(w - pad - arm, h - pad, w - pad, h - pad, strokePaint);
+                canvas.drawLine(w - pad, h - pad, w - pad, h - pad - arm, strokePaint);
+                strokePaint.setColor(withAlpha(c1, 0.92f));
+                canvas.drawLine(w - pad - arm, pad, w - pad, pad, strokePaint);
+                canvas.drawLine(w - pad, pad, w - pad, pad + arm, strokePaint);
+                strokePaint.setColor(withAlpha(c2, 0.92f));
+                canvas.drawLine(pad, h - pad - arm, pad, h - pad, strokePaint);
+                canvas.drawLine(pad, h - pad, pad + arm, h - pad, strokePaint);
+            } else if (th.bg == AppTheme.BgStyle.REBELLION_HELL) {
+                // Dante brushed gunmetal & crimson-magma corner bevel brackets
+                float arm = ctx.dp(7.5f);
+                float pad = ctx.dp(1.6f);
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(ctx.dp(1.45f));
+                strokePaint.setColor(rgba(200, 205, 214, 0.84f));
+                canvas.drawLine(pad, pad + arm, pad, pad, strokePaint);
+                canvas.drawLine(pad, pad, pad + arm, pad, strokePaint);
+                canvas.drawLine(w - pad - arm, pad, w - pad, pad, strokePaint);
+                canvas.drawLine(w - pad, pad, w - pad, pad + arm, strokePaint);
+                strokePaint.setColor(withAlpha(c2, 0.92f));
+                canvas.drawLine(pad, h - pad - arm, pad, h - pad, strokePaint);
+                canvas.drawLine(pad, h - pad, pad + arm, h - pad, strokePaint);
+                canvas.drawLine(w - pad - arm, h - pad, w - pad, h - pad, strokePaint);
+                canvas.drawLine(w - pad, h - pad, w - pad, h - pad - arm, strokePaint);
+            } else if (th.bg == AppTheme.BgStyle.NERU_PHONE) {
+                // Neru Keitai amber/yellow corner bumper ticks
+                float arm = ctx.dp(6.5f);
+                float pad = ctx.dp(1.6f);
+                strokePaint.setShader(null);
+                strokePaint.setStrokeWidth(ctx.dp(1.5f));
+                strokePaint.setColor(withAlpha(c1, 0.92f));
+                canvas.drawLine(pad, pad + arm, pad, pad, strokePaint);
+                canvas.drawLine(pad, pad, pad + arm, pad, strokePaint);
+                canvas.drawLine(w - pad - arm, h - pad, w - pad, h - pad, strokePaint);
+                canvas.drawLine(w - pad, h - pad, w - pad, h - pad - arm, strokePaint);
+            }
         }
 
         // 6. Diagonal perimeter sheen sweep on expand

@@ -98,9 +98,11 @@ public final class OverlayChromeRenderer {
         final boolean hasMiniBar = (media.connected && media.durationMs > 0L);
         final float contentCy = hasMiniBar ? (h * 0.5f - dp(0.9f)) : (h * 0.5f);
 
-        boolean isMiku = (th.art == AppTheme.ArtStyle.TWIN_RIBBON);
-        float artSize = h - dp(isMiku ? 7.2f : 6.0f);
-        float artLeft = isMiku ? dp(5.5f) : dp(3.0f);
+        boolean isTwinHair = (th.art == AppTheme.ArtStyle.TWIN_RIBBON || th.art == AppTheme.ArtStyle.TWIN_DRILLS);
+        boolean isSideHair = (th.art == AppTheme.ArtStyle.SIDE_PONYTAIL);
+        boolean isDrills = (th.art == AppTheme.ArtStyle.TWIN_DRILLS);
+        float artSize = h - dp(isDrills ? 8.2f : ((isTwinHair || isSideHair) ? 7.2f : 6.0f));
+        float artLeft = isDrills ? dp(6.8f) : (isTwinHair ? dp(5.5f) : (isSideHair ? dp(6.2f) : dp(3.0f)));
         float artTop = contentCy - artSize * 0.5f;
         rArt.set(artLeft, artTop, artLeft + artSize, artTop + artSize);
         boolean artCircle = (th.art != AppTheme.ArtStyle.ITEM_SLOT);
@@ -393,6 +395,76 @@ public final class OverlayChromeRenderer {
                 }
                 break;
             }
+            case TETO_DRILLS: {
+                // 4 tapered crimson drill-cone spikes with brass-gold peak caps
+                for (int i = 0; i < 4; i++) {
+                    float lvl = media.playing
+                            ? (0.5f + 0.5f * (float) Math.sin(t * (6.2 + i * 1.15) + i * 1.45))
+                            : 0.16f;
+                    float bh = dp(2.8f + 6.8f * lvl);
+                    float bx = eqLeft + i * dp(3.2f);
+                    float mid = bx + dp(1.25f);
+                    float by = eqBottom - bh;
+                    drawTri(c, bx, eqBottom, mid, by, bx + dp(2.5f), eqBottom, withAlpha(lerpColor(c1, c2, lvl * 0.35f), 0.96f));
+                    fillPaint.setColor(withAlpha(c2, 0.98f));
+                    c.drawCircle(mid, by - dp(0.8f), dp(0.85f), fillPaint);
+                }
+                break;
+            }
+            case NERU_SIGNAL: {
+                // 5 stepped retro Keitai LCD signal bars (yellow + amber cap)
+                for (int i = 0; i < 5; i++) {
+                    float lvl = media.playing
+                            ? (0.5f + 0.5f * (float) Math.sin(t * (6.6 + i * 0.95) + i * 1.3))
+                            : (0.18f + i * 0.14f);
+                    float bh = dp(2.2f + 6.8f * lvl);
+                    float bx = eqLeft + i * dp(2.5f);
+                    float by = eqBottom - bh;
+                    fillPaint.setColor(withAlpha(c1, 0.96f));
+                    c.drawRect(bx, by, bx + dp(1.6f), eqBottom, fillPaint);
+                    fillPaint.setColor(withAlpha(c2, 0.98f));
+                    c.drawRect(bx, by - dp(1.2f), bx + dp(1.6f), by - dp(0.25f), fillPaint);
+                }
+                break;
+            }
+            case MIRAGE_BLADES: {
+                // DMC 5 Vergil: 5 razor-thin spectral cyan/violet summoned Mirage Blades with diamond peaks
+                for (int i = 0; i < 5; i++) {
+                    float lvl = media.playing
+                            ? (0.5f + 0.5f * (float) Math.sin(t * (6.8 + i * 1.1) + i * 1.5))
+                            : 0.20f;
+                    float bh = dp(2.8f + 6.8f * lvl);
+                    float bx = eqLeft + i * dp(2.5f);
+                    float mid = bx + dp(0.85f);
+                    float by = eqBottom - bh;
+                    int bCol = (i % 2 == 0) ? withAlpha(c1, 0.96f) : withAlpha(c2, 0.95f);
+                    drawTri(c, bx, eqBottom, mid, by, bx + dp(1.7f), eqBottom, bCol);
+                    fillPaint.setColor(rgba(245, 252, 255, 0.96f));
+                    c.drawRect(mid - dp(0.35f), by + dp(0.8f), mid + dp(0.35f), eqBottom, fillPaint);
+                    float pd = dp(1.05f);
+                    drawTri(c, mid, by - pd - dp(0.8f), mid + pd * 0.7f, by - dp(0.8f), mid, by + pd - dp(0.8f), withAlpha(c2, 0.98f));
+                    drawTri(c, mid, by - pd - dp(0.8f), mid, by + pd - dp(0.8f), mid - pd * 0.7f, by - dp(0.8f), withAlpha(c2, 0.98f));
+                }
+                break;
+            }
+            case HELLFIRE_BARS: {
+                // DMC 5 Dante: 4 crimson-to-molten-gold hellfire flame spears with bright gold core & ember peaks
+                for (int i = 0; i < 4; i++) {
+                    float lvl = media.playing
+                            ? (0.5f + 0.5f * (float) Math.sin(t * (6.5 + i * 1.2) + i * 1.4))
+                            : 0.18f;
+                    float bh = dp(2.8f + 7.0f * lvl);
+                    float bx = eqLeft + i * dp(3.2f);
+                    float mid = bx + dp(1.25f);
+                    float by = eqBottom - bh;
+                    drawTri(c, bx, eqBottom, mid, by, bx + dp(2.5f), eqBottom, withAlpha(lerpColor(c1, c2, lvl * 0.85f), 0.96f));
+                    drawTri(c, bx + dp(0.6f), eqBottom, mid, eqBottom - bh * 0.58f, bx + dp(1.9f), eqBottom, rgba(255, 230, 143, 0.90f));
+                    float pd = dp(1.0f);
+                    drawTri(c, mid, by - pd - dp(0.7f), mid + pd * 0.75f, by - dp(0.7f), mid, by + pd - dp(0.7f), rgba(255, 242, 199, 0.98f));
+                    drawTri(c, mid, by - pd - dp(0.7f), mid, by + pd - dp(0.7f), mid - pd * 0.75f, by - dp(0.7f), rgba(255, 242, 199, 0.98f));
+                }
+                break;
+            }
             default: // BARS_3
                 for (int i = 0; i < 3; i++) {
                     float bh = media.playing
@@ -439,7 +511,7 @@ public final class OverlayChromeRenderer {
         }
 
         // Single-line compact scrolling title
-        float textLeft = rArt.right + dp(isMiku ? 7.5f : 5.5f);
+        float textLeft = rArt.right + dp(isDrills ? 8.5f : (isTwinHair ? 7.5f : 5.5f));
         float textRight = controlsLeft - dp(3.5f);
         if (ghostMode) {
             fillPaint.setColor(Color.rgb(251, 191, 36));
@@ -468,7 +540,7 @@ public final class OverlayChromeRenderer {
         if (hasMiniBar) {
             long pos = media.extrapolatedPositionMs();
             float ratio = clamp01(pos / (float) media.durationMs);
-            float barL = Math.max(dp(10f), rArt.right + (isMiku ? dp(5.5f) : dp(3.0f)));
+            float barL = Math.max(dp(10f), rArt.right + (isDrills ? dp(7.0f) : (isTwinHair ? dp(5.5f) : dp(3.0f))));
             float barR = w - Math.max(dp(10f), dp(th.pillRadiusDp * 0.52f));
             progressRenderer.drawPillMiniProgress(c, barL, barR, h - dp(2.2f), th, c1, c2, ratio);
         }
@@ -506,9 +578,22 @@ public final class OverlayChromeRenderer {
         final float dBot = ctx.cardDockBottomPx();
         final float dockCy = (dTop + dBot) * 0.5f;
 
-        // Cover Art (responsive 38..52dp styled per theme)
-        float artLeft = (th.art == AppTheme.ArtStyle.TWIN_RIBBON) ? dp(12.5f) : dp(10f);
-        rArt.set(artLeft, pTop, artLeft + artSize, pTop + artSize);
+        // Cover Art (responsive 38..52dp styled per theme, side-framed |[Carátula]| for hair styles)
+        float artLeft;
+        float effArtSize = artSize;
+        if (th.art == AppTheme.ArtStyle.TWIN_DRILLS) {
+            effArtSize = artSize * 0.88f;
+            artLeft = dp(14.5f);
+        } else if (th.art == AppTheme.ArtStyle.TWIN_RIBBON) {
+            artLeft = dp(12.5f);
+        } else if (th.art == AppTheme.ArtStyle.SIDE_PONYTAIL) {
+            effArtSize = artSize * 0.94f;
+            artLeft = dp(13.5f);
+        } else {
+            artLeft = dp(10f);
+        }
+        float artTopCard = pTop + (artSize - effArtSize) * 0.5f;
+        rArt.set(artLeft, artTopCard, artLeft + effArtSize, artTopCard + effArtSize);
         boolean artCircle = (th.art == AppTheme.ArtStyle.CIRCLE
                 || th.art == AppTheme.ArtStyle.WA_AVATAR
                 || th.art == AppTheme.ArtStyle.POCKET_WATCH
@@ -550,7 +635,15 @@ public final class OverlayChromeRenderer {
                 break;
             case CRYSTAL_PORTRAIT:
             case TWIN_RIBBON:
+            case TWIN_DRILLS:
+            case SIDE_PONYTAIL:
                 artR = dp(8f);
+                break;
+            case YAMATO_SLASH:
+                artR = dp(4.5f);
+                break;
+            case DEVIL_CREST:
+                artR = dp(6f);
                 break;
             case HERO_FRAME:
                 artR = dp(5.5f);
@@ -567,10 +660,37 @@ public final class OverlayChromeRenderer {
         drawMiniCircleBtn(c, rGhost, ghostMode, th, "G");
         drawMiniCircleBtn(c, rSettings, false, th, "S");
 
-        // Title & Artist (vertically centered inside Row 1 plaque; Miku avoids "01" badge)
-        float tx = pLeft + dp(4.5f);
+        // Title & Artist (vertically centered inside Row 1 plaque; safe right/left insets prevent badge overlap!)
+        float leftExtra = (th.bg == AppTheme.BgStyle.YAMATO_RIFT || th.bg == AppTheme.BgStyle.REBELLION_HELL
+                || th.bg == AppTheme.BgStyle.VOCALOID_STAGE) ? dp(1.8f) : 0f;
+        float tx = pLeft + dp(4.5f) + leftExtra;
         float tr = rGhost.left - dp(6f);
-        float titleRight = (th.bg == AppTheme.BgStyle.VOCALOID_STAGE) ? (tr - dp(16f)) : tr;
+        float titleRightPad = 0f;
+        float artistRightPad = 0f;
+        if (th.bg == AppTheme.BgStyle.REBELLION_HELL) {
+            titleRightPad = dp(33f);
+            artistRightPad = dp(6f);
+        } else if (th.bg == AppTheme.BgStyle.YAMATO_RIFT) {
+            titleRightPad = dp(41f);
+            artistRightPad = dp(4f);
+        } else if (th.bg == AppTheme.BgStyle.VOCALOID_STAGE) {
+            titleRightPad = dp(17f);
+            artistRightPad = dp(20f);
+        } else if (th.bg == AppTheme.BgStyle.CHIMERA_STAGE) {
+            titleRightPad = dp(22f);
+            artistRightPad = dp(19f);
+        } else if (th.bg == AppTheme.BgStyle.NERU_PHONE) {
+            titleRightPad = dp(18f);
+            artistRightPad = dp(18f);
+        } else if (th.bg == AppTheme.BgStyle.MYTHIC_CREST) {
+            titleRightPad = dp(27f);
+        } else if (th.bg == AppTheme.BgStyle.ZZZ_STREET) {
+            titleRightPad = dp(14f);
+        } else if (th.bg == AppTheme.BgStyle.LIFE_HUD) {
+            titleRightPad = dp(12f);
+        }
+        float titleRight = Math.max(tx + dp(24f), tr - titleRightPad);
+        float artistRight = Math.max(tx + dp(24f), tr - artistRightPad);
         float plaqueCy = (pTop + pBot) * 0.5f;
         rTitle.set(tx, pTop, tr, pBot);
 
@@ -588,7 +708,7 @@ public final class OverlayChromeRenderer {
         textPaint.setTypeface(tfRegular(th));
         textPaint.setTextSize(textDp(th, 9.8f));
         textPaint.setColor(th.textSub);
-        drawMarqueeText(c, artist, tx, tr, plaqueCy - dp(1f), pBot, plaqueCy + dp(11f), false);
+        drawMarqueeText(c, artist, tx, artistRight, plaqueCy - dp(1f), pBot, plaqueCy + dp(11f), false);
 
         // Theme-specific Progress Bar (vertically centered between Row 1 plaque & Row 3 dock)
         float rcy = ctx.cardProgressCenterYPx();

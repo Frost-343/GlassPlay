@@ -3,7 +3,7 @@ package com.frost343.spotifyglass;
 import android.graphics.Color;
 
 /**
- * 22 curated themes with distinct visual designs (geometry, artwork frame,
+ * 26 curated themes with distinct visual designs (geometry, artwork frame,
  * buttons, progress bar, equalizer, and background architecture) matching
  * the Windows desktop edition of GlassPlay.
  */
@@ -30,7 +30,11 @@ public final class AppTheme {
     public static final int PRISM = 19;
     public static final int MYTHIC = 20;
     public static final int MIKU = 21;
-    public static final int COUNT = 22;
+    public static final int TETO = 22;
+    public static final int NERU = 23;
+    public static final int VERGIL = 24;
+    public static final int DANTE = 25;
+    public static final int COUNT = 26;
 
     public enum BgStyle {
         AURORA,
@@ -53,7 +57,11 @@ public final class AppTheme {
         TACTICAL_HUD,
         LIFE_HUD,
         MYTHIC_CREST,
-        VOCALOID_STAGE
+        VOCALOID_STAGE,
+        CHIMERA_STAGE,
+        NERU_PHONE,
+        YAMATO_RIFT,
+        REBELLION_HELL
     }
 
     public enum ArtStyle {
@@ -75,7 +83,11 @@ public final class AppTheme {
         TAC_RETICLE,
         CRYSTAL_PORTRAIT,
         HERO_FRAME,
-        TWIN_RIBBON
+        TWIN_RIBBON,
+        TWIN_DRILLS,
+        SIDE_PONYTAIL,
+        YAMATO_SLASH,
+        DEVIL_CREST
     }
 
     public enum ButtonStyle {
@@ -98,7 +110,11 @@ public final class AppTheme {
         TAC_SWITCH,
         LIFE_BUBBLE,
         SKILL_HEX,
-        MIKU_SYNTH
+        MIKU_SYNTH,
+        TETO_DRILL,
+        NERU_KEY,
+        YAMATO_HILT,
+        DEVIL_TRIGGER
     }
 
     public enum ProgressStyle {
@@ -121,7 +137,11 @@ public final class AppTheme {
         ARMOR_PLATES,
         MOOD_BAR,
         MANA_BAR,
-        VOCALOID_PITCH
+        VOCALOID_PITCH,
+        UTAU_WAVE,
+        NERU_BEEP,
+        JUDGMENT_CUT,
+        STYLE_GAUGE
     }
 
     public enum EqStyle {
@@ -143,7 +163,11 @@ public final class AppTheme {
         RADAR_PING,
         MOOD_BARS,
         MYTHIC_BLADES,
-        MIKU_BARS
+        MIKU_BARS,
+        TETO_DRILLS,
+        NERU_SIGNAL,
+        MIRAGE_BLADES,
+        HELLFIRE_BARS
     }
 
     public final int id;
@@ -563,6 +587,66 @@ public final class AppTheme {
                     0.72f,
                     18f, 18f, 9.5f, 12f,
                     BgStyle.VOCALOID_STAGE, ArtStyle.TWIN_RIBBON, ButtonStyle.MIKU_SYNTH, ProgressStyle.VOCALOID_PITCH, EqStyle.MIKU_BARS
+            ),
+            // 22: Teto (Kasane Teto — SynthV Burgundy/Crimson #E6325C & Brass/Baguette Gold #F5B841)
+            new AppTheme(
+                    TETO, "Teto", false,
+                    Color.rgb(28, 12, 16), 0.74f, 0.09f, 0.15f, 0.88f,
+                    Color.rgb(230, 50, 92), Color.rgb(245, 184, 65),
+                    argb(0.99f, 255, 245, 235), argb(0.88f, 242, 209, 199), argb(0.74f, 199, 158, 153),
+                    argb(0.34f, 245, 184, 65),
+                    argb(0.78f, 46, 18, 28), argb(0.44f, 245, 184, 65),
+                    argb(0.86f, 36, 15, 23), argb(0.98f, 230, 50, 92), Color.rgb(245, 184, 65),
+                    argb(0.40f, 255, 230, 194), argb(0.78f, 245, 184, 65), argb(0.72f, 230, 50, 92),
+                    argb(0.60f, 245, 204, 168), argb(0.95f, 36, 15, 23),
+                    0.46f,
+                    18f, 16f, 8.0f, 11f,
+                    BgStyle.CHIMERA_STAGE, ArtStyle.TWIN_DRILLS, ButtonStyle.TETO_DRILL, ProgressStyle.UTAU_WAVE, EqStyle.TETO_DRILLS
+            ),
+            // 23: Neru (Akita Neru — 2007 Keitai Flip-Phone Signal Yellow #FFD60A & Amber #FF7A00)
+            new AppTheme(
+                    NERU, "Neru", false,
+                    Color.rgb(16, 17, 20), 0.76f, 0.10f, 0.16f, 0.90f,
+                    Color.rgb(255, 214, 10), Color.rgb(255, 122, 0),
+                    argb(0.99f, 252, 252, 242), argb(0.88f, 230, 224, 189), argb(0.74f, 173, 173, 143),
+                    argb(0.36f, 255, 214, 10),
+                    argb(0.84f, 23, 26, 31), argb(0.54f, 255, 214, 10),
+                    argb(0.88f, 18, 20, 26), argb(0.99f, 255, 214, 10), Color.rgb(255, 122, 0),
+                    argb(0.44f, 255, 245, 158), argb(0.86f, 255, 214, 10), argb(0.70f, 255, 122, 0),
+                    argb(0.62f, 245, 224, 117), argb(0.96f, 20, 23, 28),
+                    0.44f,
+                    14f, 12f, 5.5f, 8.5f,
+                    BgStyle.NERU_PHONE, ArtStyle.SIDE_PONYTAIL, ButtonStyle.NERU_KEY, ProgressStyle.NERU_BEEP, EqStyle.NERU_SIGNAL
+            ),
+            // 24: Vergil (DMC 5 — Yamato Spectral Ice-Blue #4CC9FF, SDT Violet #9F72FF & Gold Tsuba)
+            new AppTheme(
+                    VERGIL, "Vergil", false,
+                    Color.rgb(8, 12, 22), 0.76f, 0.11f, 0.16f, 0.91f,
+                    Color.rgb(76, 201, 255), Color.rgb(159, 114, 255),
+                    argb(0.99f, 242, 250, 255), argb(0.89f, 194, 224, 250), argb(0.74f, 140, 173, 209),
+                    argb(0.34f, 76, 201, 255),
+                    argb(0.82f, 13, 20, 38), argb(0.50f, 76, 201, 255),
+                    argb(0.88f, 10, 15, 31), argb(0.99f, 76, 201, 255), Color.rgb(232, 199, 107),
+                    argb(0.46f, 214, 242, 255), argb(0.86f, 76, 201, 255), argb(0.76f, 159, 114, 255),
+                    argb(0.60f, 189, 224, 252), argb(0.96f, 10, 18, 33),
+                    0.42f,
+                    15f, 12f, 5.5f, 8.5f,
+                    BgStyle.YAMATO_RIFT, ArtStyle.YAMATO_SLASH, ButtonStyle.YAMATO_HILT, ProgressStyle.JUDGMENT_CUT, EqStyle.MIRAGE_BLADES
+            ),
+            // 25: Dante (DMC 5 — Devil Trigger Crimson #E8223A, DSD Molten Gold #FF9224 & Gunmetal)
+            new AppTheme(
+                    DANTE, "Dante", false,
+                    Color.rgb(20, 8, 11), 0.76f, 0.11f, 0.16f, 0.92f,
+                    Color.rgb(232, 34, 58), Color.rgb(255, 146, 36),
+                    argb(0.99f, 252, 245, 242), argb(0.88f, 235, 199, 191), argb(0.74f, 189, 148, 143),
+                    argb(0.36f, 232, 34, 58),
+                    argb(0.85f, 31, 11, 15), argb(0.54f, 232, 34, 58),
+                    argb(0.90f, 20, 8, 10), argb(0.99f, 232, 34, 58), Color.rgb(255, 146, 36),
+                    argb(0.44f, 235, 230, 235), argb(0.88f, 232, 34, 58), argb(0.78f, 255, 146, 36),
+                    argb(0.62f, 240, 194, 184), argb(0.96f, 23, 10, 13),
+                    0.44f,
+                    16f, 13f, 6.0f, 9.0f,
+                    BgStyle.REBELLION_HELL, ArtStyle.DEVIL_CREST, ButtonStyle.DEVIL_TRIGGER, ProgressStyle.STYLE_GAUGE, EqStyle.HELLFIRE_BARS
             ),
     };
 

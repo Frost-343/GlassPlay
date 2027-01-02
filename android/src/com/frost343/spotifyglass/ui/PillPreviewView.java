@@ -97,11 +97,14 @@ public final class PillPreviewView extends View {
         c.drawRoundRect(pillRect, rad, rad, stroke);
 
         boolean isMiku = (th.art == AppTheme.ArtStyle.TWIN_RIBBON);
+        boolean isTeto = (th.art == AppTheme.ArtStyle.TWIN_DRILLS);
+        boolean isNeru = (th.art == AppTheme.ArtStyle.SIDE_PONYTAIL);
+        boolean isHair = (isMiku || isTeto || isNeru);
         float contentCy = top + ph * 0.5f - dp(1.2f);
-        float artD = ph - dp(isMiku ? 12f : 10f);
-        float artCx = left + dp(isMiku ? 8.5f : 5.5f) + artD * 0.5f;
+        float artD = ph - dp(isTeto ? 13.5f : (isHair ? 12f : 10f));
+        float artCx = left + dp(isTeto ? 10.0f : (isHair ? 8.5f : 5.5f)) + artD * 0.5f;
 
-        // Miku slender turquoise twin-tails behind emblem
+        // Character hair motifs behind emblem (Miku twin-tails, Teto twin-drills, Neru side-ponytail)
         if (isMiku) {
             float reach = artD * 0.20f;
             float drop = artD * 0.86f;
@@ -116,6 +119,35 @@ public final class PillPreviewView extends View {
                 tri.close();
                 c.drawPath(tri, fill);
             }
+        } else if (isTeto) {
+            float rx = Math.max(dp(2.6f), artD * 0.16f);
+            float dh = artD * 0.78f;
+            fill.setColor(HubUiKit.withAlpha(th.accent1, 0.96f));
+            for (int side = -1; side <= 1; side += 2) {
+                float tx0 = artCx + side * (artD * 0.54f + rx * 0.45f);
+                float ty0 = contentCy - artD * 0.34f;
+                int sc = c.save();
+                c.rotate(side * -12f, tx0, ty0);
+                tri.reset();
+                tri.moveTo(tx0 - rx, ty0);
+                tri.lineTo(tx0 + rx, ty0);
+                tri.lineTo(tx0, ty0 + dh);
+                tri.close();
+                c.drawPath(tri, fill);
+                c.restoreToCount(sc);
+            }
+        } else if (isNeru) {
+            float reach = artD * 0.22f;
+            float drop = artD * 0.88f;
+            float ax = artCx - artD * 0.44f;
+            float ay = contentCy - artD * 0.34f;
+            fill.setColor(HubUiKit.withAlpha(th.accent1, 0.96f));
+            tri.reset();
+            tri.moveTo(ax, ay);
+            tri.quadTo(ax - reach * 1.2f, ay + drop * 0.45f, ax - reach * 0.75f, ay + drop);
+            tri.quadTo(ax - reach * 0.20f, ay + drop * 0.55f, ax, ay + artD * 0.24f);
+            tri.close();
+            c.drawPath(tri, fill);
         }
 
         // Miniature GlassPlay artwork emblem on left
@@ -208,7 +240,7 @@ public final class PillPreviewView extends View {
         }
 
         // Title & Theme subtitle
-        float tx = artCx + artD * 0.5f + dp(isMiku ? 9f : 6.5f);
+        float tx = artCx + artD * 0.5f + dp(isTeto ? 10.5f : (isHair ? 9f : 6.5f));
         float maxTextW = Math.max(dp(16f), controlsLeft - tx - dp(5f));
         text.setTypeface(Typeface.DEFAULT_BOLD);
         text.setTextSize(dp(prefs.pillSize == AppPrefs.SIZE_NANO ? 9.5f : 10.8f));
@@ -235,7 +267,7 @@ public final class PillPreviewView extends View {
         }
 
         // Themed miniature bottom progress bar preview (62% filled)
-        float pBarL = Math.max(left + rad * 0.65f, artCx + artD * 0.5f + dp(isMiku ? 7f : 4f));
+        float pBarL = Math.max(left + rad * 0.65f, artCx + artD * 0.5f + dp(isHair ? 7f : 4f));
         float pBarR = left + pw - Math.max(dp(12f), rad * 0.65f);
         if (pBarR > pBarL + dp(12f)) {
             float pBarY = top + ph - dp(3.0f);
