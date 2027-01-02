@@ -158,9 +158,9 @@ impl GlassRenderer {
                     // Sweeping holographic concert laser fans + live 8-band stage horizon + rising penlight diamonds
                     let rx = ui.reactive_intensity();
                     if rx > 0.0 && ui.media.playing {
-                        let bass_r = (ui.audio_bass * rx).clamp(0.0, 1.3);
-                        let beat_r = (ui.audio_beat * rx).clamp(0.0, 1.3);
-                        let treb_r = (ui.audio_treble * rx).clamp(0.0, 1.3);
+                        let bass_r = ui.reactive_fx(ui.audio_bass);
+                        let beat_r = ui.reactive_fx(ui.audio_beat);
+                        let treb_r = ui.reactive_fx(ui.audio_treble);
                         // 1. Dynamic sweeping concert laser beams synced to bass/treble
                         let sway1 = (t_now * 2.1).sin() * gw * 0.22;
                         let sway2 = (t_now * 1.7 + 1.4).cos() * gw * 0.22;
@@ -202,7 +202,7 @@ impl GlassRenderer {
                         // 2. Live 8-band Vocaloid concert floor reflection columns along bottom edge
                         let col_w = ((gw - 32.0) / 8.0).max(8.0);
                         for (bi, &band) in ui.spec_bands.iter().enumerate() {
-                            let lvl = (band * rx).clamp(0.0, 1.2);
+                            let lvl = ui.reactive_fx(band);
                             if lvl > 0.05 {
                                 let bh = (card_gh * 0.26 * lvl).min(card_gh * 0.34);
                                 let bx = gx + 16.0 + bi as f32 * col_w;
@@ -431,9 +431,9 @@ impl GlassRenderer {
                     let rx = ui.reactive_intensity();
                     if rx > 0.0 && ui.media.playing {
                         let t_now = ui.anim_epoch.elapsed().as_secs_f32();
-                        let bass_r = (ui.audio_bass * rx).clamp(0.0, 1.3);
-                        let beat_r = (ui.audio_beat * rx).clamp(0.0, 1.3);
-                        let treb_r = (ui.audio_treble * rx).clamp(0.0, 1.3);
+                        let bass_r = ui.reactive_fx(ui.audio_bass);
+                        let beat_r = ui.reactive_fx(ui.audio_beat);
+                        let treb_r = ui.reactive_fx(ui.audio_treble);
 
                         // 1. Expanding twin helical resonance rings pulsing from stage flanks on beats
                         let ring_a = ((0.12 + 0.26 * beat_r + 0.10 * bass_r) * glow_op).min(0.42);
@@ -696,9 +696,9 @@ impl GlassRenderer {
                     // Subtle Akita Neru angled street caution chevrons (///) tucked in bottom-left & top-right corners
                     let rx = ui.reactive_intensity();
                     let rx_live = rx > 0.0 && ui.media.playing;
-                    let beat_r = if rx_live { (ui.audio_beat * rx).clamp(0.0, 1.3) } else { 0.0 };
-                    let bass_r = if rx_live { (ui.audio_bass * rx).clamp(0.0, 1.3) } else { 0.0 };
-                    let treb_r = if rx_live { (ui.audio_treble * rx).clamp(0.0, 1.3) } else { 0.0 };
+                    let beat_r = if rx_live { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
+                    let bass_r = if rx_live { ui.reactive_fx(ui.audio_bass) } else { 0.0 };
+                    let treb_r = if rx_live { ui.reactive_fx(ui.audio_treble) } else { 0.0 };
                     let t_now = ui.anim_epoch.elapsed().as_secs_f32();
                     let chev_shift = if rx_live { (t_now * (14.0 + 26.0 * bass_r)) % 8.0 } else { 0.0 };
                     let chev_alpha = if rx_live {
@@ -742,7 +742,7 @@ impl GlassRenderer {
                             let col_i = cell % 3;
                             let row_i = cell / 3;
                             let band = ui.spec_bands[(cell * 7 / 8).min(7)];
-                            let lit = (band * rx).clamp(0.0, 1.2);
+                            let lit = ui.reactive_fx(band);
                             if lit > 0.12 {
                                 let kx = kp_x0 + col_i as f32 * (kp_w + kp_gap);
                                 let ky = kp_y0 + row_i as f32 * (kp_h + kp_gap);

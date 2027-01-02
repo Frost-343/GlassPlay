@@ -269,8 +269,8 @@ impl ReactiveLevel {
         match self {
             ReactiveLevel::Off => 0.0,
             ReactiveLevel::Subtle => 0.55,
-            ReactiveLevel::Medium => 0.88,
-            ReactiveLevel::High => 1.18,
+            ReactiveLevel::Medium => 0.86,
+            ReactiveLevel::High => 1.12,
         }
     }
 }

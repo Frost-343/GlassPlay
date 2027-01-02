@@ -631,9 +631,9 @@ impl GlassRenderer {
                     // 3. 8-Band Summoned Mirage Blades volley lunging across the stage
                     let rx = ui.reactive_intensity();
                     let rx_live = rx > 0.0 && ui.media.playing;
-                    let beat_r = if rx_live { (ui.audio_beat * rx).clamp(0.0, 1.35) } else { 0.0 };
-                    let bass_r = if rx_live { (ui.audio_bass * rx).clamp(0.0, 1.35) } else { 0.0 };
-                    let treb_r = if rx_live { (ui.audio_treble * rx).clamp(0.0, 1.35) } else { 0.0 };
+                    let beat_r = if rx_live { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
+                    let bass_r = if rx_live { ui.reactive_fx(ui.audio_bass) } else { 0.0 };
+                    let treb_r = if rx_live { ui.reactive_fx(ui.audio_treble) } else { 0.0 };
                     if rx_live {
                         let t_now = ui.anim_epoch.elapsed().as_secs_f32();
 
@@ -650,8 +650,8 @@ impl GlassRenderer {
                             self.d2d_ctx.DrawLine(pt(rx0, ry0), pt(rx0 - rlen * 0.42, ry0 + rlen), rain_br, 0.8, None);
                         }
 
-                        // 2. Judgment Cut End: expanding dimensional void sphere + razor intersecting cuts on beat hits
-                        if beat_r > 0.16 {
+                        // 2. Judgment Cut End: expanding dimensional void sphere + razor intersecting cuts on strong beat hits
+                        if beat_r > 0.24 {
                             let jc_a = ((0.18 + 0.56 * beat_r) * glow_op).min(0.82);
                             let step_idx = ((t_now * 5.0) as usize) % 3;
                             let jx = gx + gw * [0.76f32, 0.52, 0.82][step_idx];
@@ -692,8 +692,8 @@ impl GlassRenderer {
 
                         // 3. 8-Band Summoned Mirage Blades volley hovering & darting forward with FFT spectrum
                         for (mi, &band) in ui.spec_bands.iter().enumerate() {
-                            let lvl = (band * rx).clamp(0.0, 1.25);
-                            if lvl > 0.09 {
+                            let lvl = ui.reactive_fx(band);
+                            if lvl > 0.12 {
                                 let mf = mi as f32;
                                 let base_x = gx + gw * (0.10 + mf * 0.112);
                                 let lunge = (lvl * 15.0 + treb_r * 6.0).min(22.0);
@@ -945,9 +945,9 @@ impl GlassRenderer {
 
                     let rx = ui.reactive_intensity();
                     let rx_live = rx > 0.0 && ui.media.playing;
-                    let bass_r = if rx_live { (ui.audio_bass * rx).clamp(0.0, 1.35) } else { 0.0 };
-                    let beat_r = if rx_live { (ui.audio_beat * rx).clamp(0.0, 1.35) } else { 0.0 };
-                    let treb_r = if rx_live { (ui.audio_treble * rx).clamp(0.0, 1.35) } else { 0.0 };
+                    let bass_r = if rx_live { ui.reactive_fx(ui.audio_bass) } else { 0.0 };
+                    let beat_r = if rx_live { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
+                    let treb_r = if rx_live { ui.reactive_fx(ui.audio_treble) } else { 0.0 };
                     let t_now = ui.anim_epoch.elapsed().as_secs_f32();
 
                     // Cracked Devil Sword Dante magma fissures (glow white-hot orange when Reactivo is ON!)
@@ -993,8 +993,8 @@ impl GlassRenderer {
                         // 1. Dual-layered 8-band blazing Hellfire flame horizon
                         let col_w = ((gw - 28.0) / 8.0).max(8.0);
                         for (bi, &band) in ui.spec_bands.iter().enumerate() {
-                            let lvl = (band * rx).clamp(0.0, 1.25);
-                            if lvl > 0.05 {
+                            let lvl = ui.reactive_fx(band);
+                            if lvl > 0.08 {
                                 let fh = (card_gh * 0.30 * lvl).min(card_gh * 0.38);
                                 let bx = gx + 14.0 + bi as f32 * col_w;
                                 let mid = bx + col_w * 0.5 + (t_now * 6.5 + bi as f32).sin() * 2.0;

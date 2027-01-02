@@ -202,6 +202,22 @@ impl UiState {
         }
     }
 
+    /// Shapes a normalized audio metric (`0..1`) by the user's `ReactiveLevel` using a
+    /// contrast curve + soft-knee ceiling so `Alto` feels vivid and punchy without pinning at max.
+    #[inline]
+    pub fn reactive_fx(&self, raw: f32) -> f32 {
+        let rx = self.reactive_intensity();
+        if rx <= 0.0 || raw <= 0.001 {
+            return 0.0;
+        }
+        let shaped = raw.clamp(0.0, 1.25).powf(1.18) * rx;
+        if shaped <= 0.72 {
+            shaped
+        } else {
+            (0.72 + 0.33 * (1.0 - (-(shaped - 0.72) * 2.6).exp())).clamp(0.0, 1.05)
+        }
+    }
+
     /// Animated glass rect horizontally centered inside the current swapchain surface.
     #[inline]
     pub fn glass_rect(&self) -> RectF {
@@ -626,9 +642,9 @@ impl UiState {
         let rx_on = self.cfg.reactive_level.is_enabled();
         let rx_gain = match self.cfg.reactive_level {
             crate::config::ReactiveLevel::Off => 0.0,
-            crate::config::ReactiveLevel::Subtle => 0.74,
-            crate::config::ReactiveLevel::Medium => 0.90,
-            crate::config::ReactiveLevel::High => 1.04,
+            crate::config::ReactiveLevel::Subtle => 0.72,
+            crate::config::ReactiveLevel::Medium => 0.88,
+            crate::config::ReactiveLevel::High => 0.98,
         };
         if media_playing && rx_on && self.raw_audio.has_fft {
             let raw = self.raw_audio;

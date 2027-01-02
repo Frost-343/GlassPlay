@@ -24,7 +24,7 @@ impl GlassRenderer {
         let rx_int = ui.reactive_intensity();
         let breath = if ui.media.playing {
             if rx_int > 0.0 {
-                (0.84 + (0.36 * ui.audio_bass + 0.30 * ui.audio_beat) * rx_int).min(1.58)
+                (0.86 + 0.44 * ui.reactive_fx(ui.audio_bass * 0.55 + ui.audio_beat * 0.55)).min(1.36)
             } else {
                 0.9 + 0.16 * (ui.anim_epoch.elapsed().as_secs_f32() * 0.75).sin()
             }

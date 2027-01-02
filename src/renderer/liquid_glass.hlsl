@@ -125,13 +125,13 @@ float4 ps_main(VSOut i) : SV_TARGET {
 
     // Subtle convex dome magnification across interior + gentle organic shimmer at rim
     float2 norm_p  = p / max(half_b, float2(1.0, 1.0));
-    float rx_bass  = audio_fx.x;
-    float rx_beat  = audio_fx.y;
-    float rx_treb  = audio_fx.z;
-    float rx_int   = audio_fx.w;
-    float rx_wave  = sin(length(p) * 0.095 - time_s * 6.0) * (rx_bass * 0.85 + rx_beat * 2.15) * rx_int;
+    float rx_bass  = pow(saturate(audio_fx.x), 1.20);
+    float rx_beat  = pow(saturate(audio_fx.y), 1.15);
+    float rx_treb  = pow(saturate(audio_fx.z), 1.20);
+    float rx_int   = min(audio_fx.w, 1.12);
+    float rx_wave  = sin(length(p) * 0.095 - time_s * 6.0) * (rx_bass * 0.72 + rx_beat * 1.75) * rx_int;
     float shimmer  = (sin(p.x * 0.085 + p.y * 0.065 + time_s * 1.05) * 0.42 * shimmer_scale + rx_wave) * edge_rim;
-    float refr_dip = lerp(19.5, 11.5, op_norm) * refr_scale * (1.0 + rx_beat * 0.22 * rx_int);
+    float refr_dip = lerp(19.5, 11.5, op_norm) * refr_scale * (1.0 + min(rx_beat * 0.18 * rx_int, 0.22));
 
     // Snell's-law inward convex edge displacement + subtle interior lens dome
     float2 disp_dip = -N * (edge_rim * refr_dip + shimmer)
@@ -145,7 +145,7 @@ float4 ps_main(VSOut i) : SV_TARGET {
         : lerp(0.75, 3.6, op_norm) * dpi_scale;
 
     // Prismatic RGB chromatic dispersion strongest along curved glass bevel
-    float chroma = edge_rim * lerp(0.18, 0.10, op_norm) * chroma_scale * (1.0 + rx_beat * 0.48 * rx_int);
+    float chroma = edge_rim * lerp(0.18, 0.10, op_norm) * chroma_scale * (1.0 + min(rx_beat * 0.36 * rx_int, 0.42));
     float2 uv_r  = base_uv + disp_uv * (1.0 - chroma);
     float2 uv_g  = base_uv + disp_uv;
     float2 uv_b  = base_uv + disp_uv * (1.0 + chroma);
@@ -178,7 +178,7 @@ float4 ps_main(VSOut i) : SV_TARGET {
     float3 c1 = tint_c1.rgb;
     float3 c2 = tint_c2.rgb;
     float ts  = tint_c1.a;
-    float rx_caustic = (rx_bass * 0.16 + rx_beat * 0.34 + rx_treb * 0.10) * rx_int;
+    float rx_caustic = min((rx_bass * 0.13 + rx_beat * 0.26 + rx_treb * 0.09) * rx_int, 0.38);
 
     if (is_light > 0.5) {
         // Claro: luminous optical quartz lift + white Fresnel refraction rim

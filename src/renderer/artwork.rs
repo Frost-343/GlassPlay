@@ -26,7 +26,7 @@ impl GlassRenderer {
             let base_y = lerp(p_art.y, c_art.y, t_art);
             let rx_int = ui.reactive_intensity();
             let beat_pulse = if rx_int > 0.0 {
-                ((0.024 * ui.audio_bass + 0.062 * ui.audio_beat) * rx_int).min(0.11)
+                (0.022 * ui.reactive_fx(ui.audio_bass) + 0.056 * ui.reactive_fx(ui.audio_beat)).min(0.095)
             } else {
                 0.0
             };
@@ -50,7 +50,7 @@ impl GlassRenderer {
             );
             // Theme-matched audio-reactive aura behind/around album art (Pill & Card)
             if rx_int > 0.0 {
-                let aura = ((ui.audio_bass * 0.65 + ui.audio_beat * 1.05) * rx_int).clamp(0.0, 1.5);
+                let aura = ui.reactive_fx(ui.audio_bass * 0.48 + ui.audio_beat * 0.78);
                 if aura > 0.02 {
                     let (acx, acy) = morph_art_rect.center();
                     let halo_col = f.c1.lerp(f.c2, (ui.audio_treble * 0.65).clamp(0.0, 0.75));

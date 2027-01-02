@@ -176,13 +176,11 @@ impl GlassRenderer {
             self.d2d_ctx.DrawLine(pt(x0, y1), pt(x0 + 6.5, y1), br_g, 1.35, None);
         }
 
-        // 6. Theme-Aware Audio-Reactive Perimeter Effect
+        // 6. Theme-Aware Audio-Reactive Perimeter Effect (soft-knee shaped so `Alto` pulses cleanly without pinning)
         let rx_int = ui.reactive_intensity();
         if rx_int > 0.0 {
-            let bass_glow =
-                ((ui.audio_bass * 0.55 + ui.audio_beat * 1.05) * rx_int).clamp(0.0, 1.15);
-            let treb_glow =
-                ((ui.audio_treble * 0.65 + ui.audio_beat * 0.70) * rx_int).clamp(0.0, 1.15);
+            let bass_glow = ui.reactive_fx(ui.audio_bass * 0.46 + ui.audio_beat * 0.82);
+            let treb_glow = ui.reactive_fx(ui.audio_treble * 0.52 + ui.audio_beat * 0.56);
             let max_glow = bass_glow.max(treb_glow);
             if max_glow > 0.025 {
                 match design.bg {
