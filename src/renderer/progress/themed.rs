@@ -1060,8 +1060,8 @@ impl GlassRenderer {
                     self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.9, radiusY: 1.9 }, wbr);
                 }
                 ProgressStyle::StyleGauge => {
-                    // DMC5 Dante: Molten Devil Trigger Flame Gauge (crimson -> magma orange) + DSD magma-blade playhead
-                    let rail_h = lerp(6.2, 8.0, ph);
+                    // DMC5 Dante: Gunmetal-framed DSD Split-Blade Flame Gauge + Crossguard Hilt + Winged Fiery Diamond Playhead
+                    let rail_h = lerp(6.4, 8.2, ph);
                     let cy = layout.progress_hit.y + layout.progress_hit.h * 0.5;
                     let rail_rect = RectF::new(
                         layout.progress_rail.x,
@@ -1070,51 +1070,77 @@ impl GlassRenderer {
                         rail_h,
                     );
                     let t_now = ui.anim_epoch.elapsed().as_secs_f32();
-                    let rx_b = ui.audio_beat * ui.reactive_intensity();
+                    let rx_b = if ui.media.playing { ui.reactive_fx(ui.audio_beat) * ui.reactive_intensity() } else { 0.0 };
 
+                    // Dark obsidian scabbard rail with gunmetal-crimson bevel
                     self.d2d_ctx.FillRoundedRectangle(&rounded_rect(rail_rect, 2.5), self.brush(track_bg));
-                    self.d2d_ctx.DrawRoundedRectangle(&rounded_rect(rail_rect, 2.5), self.brush(rgb_a(c1, 0.58)), 1.0, None);
+                    self.d2d_ctx.DrawRoundedRectangle(&rounded_rect(rail_rect, 2.5), self.brush(rgba(0.76, 0.78, 0.83, 0.44)), 1.0, None);
 
                     if ratio > 0.002 {
                         let fill_w = (rail_rect.w * ratio).max(rail_h);
                         let fill_rect = RectF::new(rail_rect.x, rail_rect.y, fill_w, rail_h);
                         let stops = [
                             D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.98) },
-                            D2D1_GRADIENT_STOP { position: 0.70, color: rgb_a(c1.lerp(c2, 0.45), 0.99) },
-                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                            D2D1_GRADIENT_STOP { position: 0.65, color: rgb_a(c1.lerp(c2, 0.52), 0.99) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2.lerp(crate::ui_layout::Rgb::new(1.0, 0.88, 0.40), 0.35), 0.99) },
                         ];
                         if let Ok(lin) = self.create_linear_brush(pt(fill_rect.x, fill_rect.y), pt(fill_rect.right(), fill_rect.y), &stops) {
                             self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill_rect, 2.5), &lin);
                         }
-                        // Glowing molten fissure highlights drifting along the Devil Trigger bar
-                        let step = 13.0f32;
-                        let scroll = if ui.media.playing { (t_now * 34.0) % step } else { 0.0 };
-                        let em_br = self.brush(rgba(1.0, 0.94, 0.76, 0.48));
+                        // Bright white-gold split-blade center spine inside filled gauge
+                        self.d2d_ctx.DrawLine(
+                            pt(fill_rect.x + 2.0, cy),
+                            pt(fill_rect.right() - 2.0, cy),
+                            self.brush(rgba(1.0, 0.95, 0.78, 0.52)),
+                            1.0,
+                            None,
+                        );
+                        // Drifting molten magma energy pulses along the blade
+                        let step = 14.0f32;
+                        let scroll = if ui.media.playing { (t_now * 32.0) % step } else { 0.0 };
+                        let em_br = self.brush(rgba(1.0, 0.96, 0.80, 0.54));
                         let mut ex = fill_rect.x + 2.0 + scroll;
                         while ex + 4.0 < fill_rect.right() - 2.0 {
                             self.d2d_ctx.FillRoundedRectangle(
-                                &rounded_rect(RectF::new(ex, cy - 0.9, 4.2, 1.8), 0.9),
+                                &rounded_rect(RectF::new(ex, cy - 0.85, 4.0, 1.7), 0.85),
                                 em_br,
                             );
                             ex += step;
                         }
                     }
 
-                    // Glowing Devil Sword Dante magma diamond playhead
+                    // 33% / 66% Style rank tier notches across rail
+                    let notch_br = self.brush(rgba(0.05, 0.02, 0.03, 0.78));
+                    for frac in [0.333f32, 0.666f32] {
+                        let nx = rail_rect.x + rail_rect.w * frac;
+                        self.d2d_ctx.DrawLine(pt(nx, rail_rect.y + 0.6), pt(nx, rail_rect.bottom() - 0.6), notch_br, 1.1, None);
+                    }
+
+                    // Sculpted DSD Crossguard Hilt cap at the left end of the rail
+                    let hx = rail_rect.x + 0.5;
+                    let gm_br = self.brush(rgba(0.80, 0.82, 0.87, 0.92));
+                    self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(hx - 1.5, cy - rail_h * 0.78, 2.8, rail_h * 1.56)), gm_br);
+                    self.fill_triangle(&self.d2d_ctx, pt(hx - 1.5, cy - rail_h * 0.78), pt(hx + 2.6, cy - rail_h * 0.98), pt(hx + 1.3, cy - rail_h * 0.48), self.brush(rgb_a(c1, 0.96)));
+                    self.fill_triangle(&self.d2d_ctx, pt(hx - 1.5, cy + rail_h * 0.78), pt(hx + 2.6, cy + rail_h * 0.98), pt(hx + 1.3, cy + rail_h * 0.48), self.brush(rgb_a(c1, 0.96)));
+
+                    // Winged DSD Fiery Diamond Playhead
                     let tx = rail_rect.x + rail_rect.w * ratio;
-                    let dr = lerp(5.2, 6.6, ph) + (1.5 * rx_b).min(2.2);
+                    let dr = lerp(5.2, 6.6, ph) + (1.4 * rx_b).min(2.0);
                     self.d2d_ctx.FillEllipse(
-                        &D2D1_ELLIPSE { point: pt(tx, cy), radiusX: dr + 3.6 + 1.8 * rx_b, radiusY: dr + 3.6 + 1.8 * rx_b },
-                        self.brush(rgb_a(c1, (0.30 + 0.28 * rx_b).min(0.62))),
+                        &D2D1_ELLIPSE { point: pt(tx, cy), radiusX: dr + 3.4 + 1.6 * rx_b, radiusY: dr + 3.4 + 1.6 * rx_b },
+                        self.brush(rgb_a(c1, (0.26 + 0.24 * rx_b).min(0.56))),
                     );
+                    // Side metallic wing fins behind diamond
+                    self.fill_triangle(&self.d2d_ctx, pt(tx - dr * 1.45, cy - 2.6), pt(tx - 1.5, cy), pt(tx - dr * 1.45, cy + 2.6), gm_br);
+                    self.fill_triangle(&self.d2d_ctx, pt(tx + dr * 1.45, cy - 2.6), pt(tx + 1.5, cy), pt(tx + dr * 1.45, cy + 2.6), gm_br);
                     let obr = self.brush(rgb_a(c2, 0.99));
-                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - dr), pt(tx + dr * 1.15, cy), pt(tx, cy + dr), obr);
-                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - dr), pt(tx, cy + dr), pt(tx - dr * 1.15, cy), obr);
-                    let idr = dr * 0.58;
+                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - dr), pt(tx + dr * 1.12, cy), pt(tx, cy + dr), obr);
+                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - dr), pt(tx, cy + dr), pt(tx - dr * 1.12, cy), obr);
+                    let idr = dr * 0.56;
                     let cbr = self.brush(rgb_a(c1, 0.99));
                     self.fill_triangle(&self.d2d_ctx, pt(tx, cy - idr), pt(tx + idr, cy), pt(tx, cy + idr), cbr);
                     self.fill_triangle(&self.d2d_ctx, pt(tx, cy - idr), pt(tx, cy + idr), pt(tx - idr, cy), cbr);
-                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.6, radiusY: 1.6 }, self.brush(rgba(1.0, 0.96, 0.88, 0.98)));
+                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.55, radiusY: 1.55 }, self.brush(rgba(1.0, 0.97, 0.88, 0.99)));
                 }
             _ => {}
         }

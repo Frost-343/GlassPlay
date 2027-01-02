@@ -446,7 +446,7 @@ impl GlassRenderer {
                     }
                 }
                 EqStyle::HellfireBars => {
-                    // DMC5 Dante: blazing jagged crimson->magma hellfire spikes with gold-white peak embers
+                    // DMC5 Dante: dual-layered crimson->magma hellfire flame spears with bright gold core & diamond ember peaks
                     for i in 0..BARS {
                         let (_, lvl, pk) = sample(i);
                         let h = 2.6 + max_h * lvl;
@@ -454,6 +454,7 @@ impl GlassRenderer {
                         let mid = bx + bar_w * 0.5;
                         let tip_y = bottom_y - h;
                         let col = c1.lerp(c2, (lvl * 0.85).clamp(0.0, 1.0));
+                        // Outer crimson-magma flame spear
                         self.fill_triangle(
                             &self.d2d_ctx,
                             pt(bx, bottom_y),
@@ -461,11 +462,20 @@ impl GlassRenderer {
                             pt(bx + bar_w, bottom_y),
                             self.brush(rgb_a(col, 0.88 + 0.12 * lvl)),
                         );
-                        let py = (bottom_y - (2.6 + max_h * pk.max(lvl)) - 1.6).max(layout.time_elapsed.y - 0.5);
-                        self.d2d_ctx.FillRectangle(
-                            &d2d_rect(RectF::new(bx, py, bar_w, 1.5)),
-                            self.brush(rgba(1.0, 0.94, 0.76, 0.96)),
+                        // Bright gold inner flame core
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(bx + bar_w * 0.24, bottom_y),
+                            pt(mid, bottom_y - h * 0.58),
+                            pt(bx + bar_w * 0.76, bottom_y),
+                            self.brush(rgba(1.0, 0.90, 0.56, 0.72 + 0.24 * lvl)),
                         );
+                        // Glowing diamond ember peak cap
+                        let py = (bottom_y - (2.6 + max_h * pk.max(lvl)) - 1.6).max(layout.time_elapsed.y - 0.5);
+                        let pd = (bar_w * 0.55).clamp(1.2, 2.0);
+                        let pbr = self.brush(rgba(1.0, 0.95, 0.78, 0.98));
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid + pd * 0.8, py), pt(mid, py + pd), pbr);
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid, py + pd), pt(mid - pd * 0.8, py), pbr);
                     }
                 }
                 EqStyle::Bars3 | EqStyle::Bars5 => {

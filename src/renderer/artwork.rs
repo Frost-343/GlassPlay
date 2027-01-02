@@ -227,12 +227,13 @@ impl GlassRenderer {
                                 }
                             }
                             ArtStyle::DevilCrest => {
-                                // Dante Unique Reactive Cover Aura: Sin Devil Trigger fiery bloom + twin Royal Guard shock-rings + wing sparks
+                                // Dante Calibrated Reactive Cover Aura: SDT bloom + Royal Guard rings + orbiting molten diamonds
                                 let t_r = ui.anim_epoch.elapsed().as_secs_f32();
-                                let halo_r = draw_w * (0.72 + 0.30 * aura.min(1.18));
+                                let beat_fx = ui.reactive_fx(ui.audio_beat);
+                                let halo_r = draw_w * (0.70 + 0.24 * aura.min(1.08));
                                 let stops = [
-                                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(f.c1, halo_a) },
-                                    D2D1_GRADIENT_STOP { position: 0.56, color: rgb_a(f.c2, halo_a * 0.52) },
+                                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(f.c1, halo_a * 0.92) },
+                                    D2D1_GRADIENT_STOP { position: 0.56, color: rgb_a(f.c2, halo_a * 0.46) },
                                     D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(f.c2, 0.0) },
                                 ];
                                 if let Ok(rad) = self.create_radial_brush(pt(acx, acy), halo_r, halo_r, &stops) {
@@ -241,28 +242,32 @@ impl GlassRenderer {
                                         &rad,
                                     );
                                 }
-                                let rg_r = draw_w * (0.55 + 0.17 * ui.audio_beat * rx_int).min(0.82);
+                                let rg_r = draw_w * (0.55 + 0.14 * beat_fx).min(0.76);
                                 self.d2d_ctx.DrawEllipse(
                                     &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: rg_r, radiusY: rg_r },
-                                    self.brush(rgb_a(f.c2, (0.78 * aura).min(0.96))),
-                                    1.6,
+                                    self.brush(rgb_a(f.c2, (0.72 * aura).min(0.92))),
+                                    1.45,
                                     None,
                                 );
                                 self.d2d_ctx.DrawEllipse(
-                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: rg_r * 0.88, radiusY: rg_r * 0.88 },
-                                    self.brush(rgba(1.0, 0.92, 0.72, (0.50 * aura).min(0.80))),
-                                    0.9,
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: rg_r * 0.89, radiusY: rg_r * 0.89 },
+                                    self.brush(rgba(0.90, 0.90, 0.94, (0.42 * aura).min(0.70))),
+                                    0.85,
                                     None,
                                 );
-                                // Orbiting molten ember sparks around cover
+                                // 4 orbiting molten DSD diamonds around cover
                                 for k in 0..4usize {
-                                    let a = -t_r * 2.5 + k as f32 * (PI * 0.5);
+                                    let a = -t_r * 2.4 + k as f32 * (PI * 0.5);
                                     let sx = acx + a.cos() * rg_r;
                                     let sy = acy + a.sin() * rg_r;
-                                    self.d2d_ctx.FillEllipse(
-                                        &D2D1_ELLIPSE { point: pt(sx, sy), radiusX: 1.6, radiusY: 1.6 },
-                                        self.brush(rgba(1.0, 0.94, 0.76, (0.86 * aura).min(0.98))),
-                                    );
+                                    let d = 2.0 + 0.9 * beat_fx;
+                                    let dbr = self.brush(if k % 2 == 0 {
+                                        rgba(1.0, 0.94, 0.74, (0.86 * aura).min(0.98))
+                                    } else {
+                                        rgb_a(f.c2, (0.86 * aura).min(0.98))
+                                    });
+                                    self.fill_triangle(&self.d2d_ctx, pt(sx, sy - d), pt(sx + d * 0.82, sy), pt(sx, sy + d), dbr);
+                                    self.fill_triangle(&self.d2d_ctx, pt(sx, sy - d), pt(sx, sy + d), pt(sx - d * 0.82, sy), dbr);
                                 }
                             }
                             _ => {
@@ -1168,17 +1173,33 @@ impl GlassRenderer {
                     }
                 }
                 ArtStyle::DevilCrest => {
-                    // Dante: twin crimson-magma Devil Trigger wing/horn corner spurs framing the cover
+                    // Dante: brushed gunmetal inner bevel + sculpted SDT winged horns & molten claw-clasps
                     let (c1, c2) = ui.effective_palette();
-                    let sp = (rect.w * 0.16).clamp(4.2, 9.5);
+                    let sp = (rect.w * 0.18).clamp(4.8, 10.5);
+                    let gm_br = self.brush(rgba(0.80, 0.82, 0.87, 0.74));
                     let c1_br = self.brush(rgb_a(c1, 0.98));
-                    let c2_br = self.brush(rgb_a(c2, 0.94));
-                    // Upper-left & upper-right gothic demonic spurs
-                    self.fill_triangle(&self.d2d_ctx, pt(rect.x - 1.5, rect.y + sp), pt(rect.x - 2.0, rect.y - 2.2), pt(rect.x + sp, rect.y - 1.2), c1_br);
-                    self.fill_triangle(&self.d2d_ctx, pt(rect.right() + 1.5, rect.y + sp), pt(rect.right() + 2.0, rect.y - 2.2), pt(rect.right() - sp, rect.y - 1.2), c1_br);
-                    // Lower ember corner fangs
-                    self.fill_triangle(&self.d2d_ctx, pt(rect.x - 1.0, rect.bottom() - sp * 0.7), pt(rect.x - 1.2, rect.bottom() + 1.4), pt(rect.x + sp * 0.7, rect.bottom() + 1.0), c2_br);
-                    self.fill_triangle(&self.d2d_ctx, pt(rect.right() + 1.0, rect.bottom() - sp * 0.7), pt(rect.right() + 1.2, rect.bottom() + 1.4), pt(rect.right() - sp * 0.7, rect.bottom() + 1.0), c2_br);
+                    let c2_br = self.brush(rgb_a(c2, 0.96));
+                    let dk_br = self.brush(rgba(0.24, 0.04, 0.06, 0.96));
+                    // Brushed gunmetal-silver inner bevel frame
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &rounded_rect(RectF::new(rect.x + 1.0, rect.y + 1.0, (rect.w - 2.0).max(4.0), (rect.h - 2.0).max(4.0)), 6.2),
+                        gm_br,
+                        0.85,
+                        None,
+                    );
+                    // Upper-left sculpted SDT winged horn (dark outer horn + crimson blade + magma inner rim + silver rivet)
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.x - 1.8, rect.y + sp), pt(rect.x - 2.8, rect.y - 3.0), pt(rect.x + sp * 0.92, rect.y - 1.5), dk_br);
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.x - 1.2, rect.y + sp * 0.84), pt(rect.x - 2.2, rect.y - 2.2), pt(rect.x + sp * 0.82, rect.y - 1.0), c1_br);
+                    self.d2d_ctx.DrawLine(pt(rect.x - 2.0, rect.y - 2.0), pt(rect.x + sp * 0.76, rect.y - 0.8), c2_br, 0.95, None);
+                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(rect.x + 1.6, rect.y + 1.6), radiusX: 1.05, radiusY: 1.05 }, gm_br);
+                    // Upper-right sculpted SDT winged horn
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.right() + 1.8, rect.y + sp), pt(rect.right() + 2.8, rect.y - 3.0), pt(rect.right() - sp * 0.92, rect.y - 1.5), dk_br);
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.right() + 1.2, rect.y + sp * 0.84), pt(rect.right() + 2.2, rect.y - 2.2), pt(rect.right() - sp * 0.82, rect.y - 1.0), c1_br);
+                    self.d2d_ctx.DrawLine(pt(rect.right() + 2.0, rect.y - 2.0), pt(rect.right() - sp * 0.76, rect.y - 0.8), c2_br, 0.95, None);
+                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(rect.right() - 1.6, rect.y + 1.6), radiusX: 1.05, radiusY: 1.05 }, gm_br);
+                    // Lower molten claw-clasps
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.x - 1.2, rect.bottom() - sp * 0.72), pt(rect.x - 1.6, rect.bottom() + 1.8), pt(rect.x + sp * 0.74, rect.bottom() + 1.2), c2_br);
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.right() + 1.2, rect.bottom() - sp * 0.72), pt(rect.right() + 1.6, rect.bottom() + 1.8), pt(rect.right() - sp * 0.74, rect.bottom() + 1.2), c2_br);
                 }
                 _ => {}
             }

@@ -1,4 +1,5 @@
 mod classic;
+mod dmc5;
 mod gaming;
 mod os_apps;
 mod rim;
@@ -32,12 +33,15 @@ impl GlassRenderer {
             0.92
         };
         let op_norm = ((f.op - 0.10) / 0.85).clamp(0.0, 1.0);
+        // When Cristal FX refraction is active on non-Aurora themes, soften surface washes
+        // slightly so the real optical glass refraction shines cleanly through each theme's artwork.
+        let themed_refract = f.refract_active && f.design.bg != BgStyle::Aurora;
         let b = BgCtx {
             breath,
             op_norm,
-            wash_op: lerp(0.24, 1.10, op_norm),
+            wash_op: lerp(0.24, 1.10, op_norm) * if themed_refract { 0.72 } else { 1.0 },
             glow_op: lerp(0.42, 1.08, op_norm),
-            panel_op: lerp(0.32, 1.05, op_norm),
+            panel_op: lerp(0.32, 1.05, op_norm) * if themed_refract { 0.82 } else { 1.0 },
             tex_op: lerp(0.55, 1.00, op_norm),
         };
 
@@ -64,9 +68,8 @@ impl GlassRenderer {
             BgStyle::MinecraftGui
             | BgStyle::TacticalHud
             | BgStyle::LifeHud
-            | BgStyle::MythicCrest
-            | BgStyle::YamatoRift
-            | BgStyle::RebellionHell => self.draw_bg_gaming(f, ui, b),
+            | BgStyle::MythicCrest => self.draw_bg_gaming(f, ui, b),
+            BgStyle::YamatoRift | BgStyle::RebellionHell => self.draw_bg_dmc5(f, ui, b),
         }
     }
 }

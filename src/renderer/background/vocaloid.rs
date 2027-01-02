@@ -291,6 +291,148 @@ impl GlassRenderer {
                             self.brush(rgb_a(c1, 0.72 * va)),
                         );
 
+                        // Iconic miniature Hatsune Miku Leek (Puerro) tucked in bottom-right of plaque!
+                        // Spins/sways playfully ("Leek Spin"), hops, glows lime-teal & sparkles when Reactivo is ON!
+                        let rx_lk = if rx > 0.0 && ui.media.playing { rx } else { 0.0 };
+                        let lk_beat = if rx_lk > 0.0 { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
+                        let lk_bass = if rx_lk > 0.0 { ui.reactive_fx(ui.audio_bass) } else { 0.0 };
+                        let lk_treb = if rx_lk > 0.0 { ui.reactive_fx(ui.audio_treble) } else { 0.0 };
+                        let lk_hop = -(lk_beat * 2.4 + lk_bass * 1.1).min(3.4);
+                        let lk_sway = if rx_lk > 0.0 {
+                            (t_now * 9.5).sin() * (10.0 * lk_bass + 18.0 * lk_beat).min(28.0)
+                        } else {
+                            0.0
+                        };
+                        let lk_s = 1.0 + (0.18 * lk_beat + 0.08 * lk_bass).min(0.28);
+                        let lk_x = plaque.right() - 13.0;
+                        let lk_y = plaque.bottom() - 9.0 + lk_hop;
+                        let rot_lk = Matrix3x2::rotation(-34.0 + lk_sway, lk_x, lk_y);
+                        self.d2d_ctx.SetTransform(&rot_lk);
+                        if rx_lk > 0.0 && (lk_beat + lk_bass) > 0.08 {
+                            // Fresh lime-teal reactive aura behind the dancing leek
+                            let aura_col = c1.lerp(crate::ui_layout::Rgb::new(0.32, 0.95, 0.56), 0.55);
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: pt(lk_x + 0.8 * lk_s, lk_y),
+                                    radiusX: 9.8 * lk_s + 2.0 * lk_beat,
+                                    radiusY: 4.8 * lk_s + 1.4 * lk_beat,
+                                },
+                                self.brush(rgb_a(aura_col, ((0.16 + 0.28 * lk_beat + 0.12 * lk_bass) * va).min(0.50))),
+                            );
+                        }
+                        // Crisp dark outline silhouette for legibility over dark or tinted plaques
+                        let lk_out = self.brush(rgba(0.03, 0.09, 0.06, 0.86 * va));
+                        self.d2d_ctx.DrawLine(
+                            pt(lk_x - 6.6 * lk_s, lk_y),
+                            pt(lk_x + 2.2 * lk_s, lk_y),
+                            lk_out,
+                            3.9 * lk_s,
+                            Some(&self.round_stroke),
+                        );
+                        // Tiny fine root wisps at the white bulb tip
+                        let root_br = self.brush(rgba(0.86, 0.92, 0.84, 0.78 * va));
+                        self.d2d_ctx.DrawLine(
+                            pt(lk_x - 6.8 * lk_s, lk_y - 0.5 * lk_s),
+                            pt(lk_x - 8.2 * lk_s, lk_y - 1.3 * lk_s),
+                            root_br,
+                            0.7,
+                            Some(&self.round_stroke),
+                        );
+                        self.d2d_ctx.DrawLine(
+                            pt(lk_x - 6.8 * lk_s, lk_y + 0.5 * lk_s),
+                            pt(lk_x - 8.3 * lk_s, lk_y + 1.1 * lk_s),
+                            root_br,
+                            0.7,
+                            Some(&self.round_stroke),
+                        );
+                        // White lower leek bulb/stalk
+                        self.d2d_ctx.DrawLine(
+                            pt(lk_x - 6.3 * lk_s, lk_y),
+                            pt(lk_x - 1.0 * lk_s, lk_y),
+                            self.brush(rgba(0.95, 0.99, 0.96, 0.98 * va)),
+                            2.6 * lk_s,
+                            Some(&self.round_stroke),
+                        );
+                        // Pale-green midsection transition
+                        self.d2d_ctx.DrawLine(
+                            pt(lk_x - 1.4 * lk_s, lk_y),
+                            pt(lk_x + 2.2 * lk_s, lk_y),
+                            self.brush(rgba(0.62, 0.92, 0.46, 0.98 * va)),
+                            2.45 * lk_s,
+                            Some(&self.round_stroke),
+                        );
+                        // Vivid emerald-green V-shaped twin leek leaves + outline
+                        let leaf_dk = self.brush(rgba(0.08, 0.48, 0.24, 0.95 * va));
+                        let leaf_br = self.brush(rgba(0.18, 0.80, 0.40, 0.98 * va));
+                        let leaf_hi = self.brush(rgba(0.70, 0.98, 0.72, 0.90 * va));
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(lk_x + 1.2 * lk_s, lk_y - 1.4 * lk_s),
+                            pt(lk_x + 8.1 * lk_s, lk_y - 2.9 * lk_s),
+                            pt(lk_x + 2.6 * lk_s, lk_y + 0.5 * lk_s),
+                            leaf_dk,
+                        );
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(lk_x + 1.5 * lk_s, lk_y - 1.0 * lk_s),
+                            pt(lk_x + 7.8 * lk_s, lk_y - 2.5 * lk_s),
+                            pt(lk_x + 2.5 * lk_s, lk_y + 0.2 * lk_s),
+                            leaf_br,
+                        );
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(lk_x + 1.4 * lk_s, lk_y - 0.1 * lk_s),
+                            pt(lk_x + 8.4 * lk_s, lk_y + 2.1 * lk_s),
+                            pt(lk_x + 1.6 * lk_s, lk_y + 1.7 * lk_s),
+                            leaf_dk,
+                        );
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(lk_x + 1.7 * lk_s, lk_y + 0.1 * lk_s),
+                            pt(lk_x + 8.2 * lk_s, lk_y + 1.8 * lk_s),
+                            pt(lk_x + 1.9 * lk_s, lk_y + 1.3 * lk_s),
+                            leaf_br,
+                        );
+                        self.d2d_ctx.DrawLine(
+                            pt(lk_x + 1.8 * lk_s, lk_y - 0.6 * lk_s),
+                            pt(lk_x + 6.4 * lk_s, lk_y - 2.0 * lk_s),
+                            leaf_hi,
+                            0.75,
+                            Some(&self.round_stroke),
+                        );
+                        self.d2d_ctx.SetTransform(&Matrix3x2::identity());
+                        // Reactive "Leek Spin" kinetic motion arcs + 4-pt cyan/magenta sparkles
+                        if rx_lk > 0.0 && (lk_treb + lk_beat) > 0.16 {
+                            let sp_a = ((0.36 + 0.54 * (lk_treb + lk_beat * 0.55)) * va).min(0.92);
+                            let arc_br = self.brush(rgb_a(c1, sp_a * 0.72));
+                            self.d2d_ctx.DrawLine(
+                                pt(lk_x + 5.8, lk_y - 7.4),
+                                pt(lk_x + 8.8, lk_y - 5.2),
+                                arc_br,
+                                1.0,
+                                Some(&self.round_stroke),
+                            );
+                            self.d2d_ctx.DrawLine(
+                                pt(lk_x - 8.2, lk_y + 2.4),
+                                pt(lk_x - 6.0, lk_y + 4.8),
+                                arc_br,
+                                0.95,
+                                Some(&self.round_stroke),
+                            );
+                            let drift = (t_now * 6.0).sin() * 1.4;
+                            for (dx, dy, rad, col) in [
+                                (-5.0 + drift, -6.4 - lk_beat * 1.6, 2.0f32, c1),
+                                (4.6 - drift, -8.0 - lk_treb * 1.5, 1.7, c2),
+                                (0.6 + drift * 0.5, -9.6 - lk_beat * 1.2, 1.35, c1),
+                            ] {
+                                let sbr = self.brush(rgb_a(col, sp_a));
+                                let sx = lk_x + dx;
+                                let sy = lk_y + dy;
+                                self.d2d_ctx.DrawLine(pt(sx - rad, sy), pt(sx + rad, sy), sbr, 0.9, Some(&self.round_stroke));
+                                self.d2d_ctx.DrawLine(pt(sx, sy - rad), pt(sx, sy + rad), sbr, 0.9, Some(&self.round_stroke));
+                            }
+                        }
+
                         // Vocaloid synthesizer Row 3 console dock with subtle piano-key motif
                         let dock = RectF::new(card_ox + 8.0, f.dock_y, f.card_w - 16.0, f.dock_h);
                         let drr = rounded_rect(dock, 16.0);
@@ -876,6 +1018,148 @@ impl GlassRenderer {
                             &d2d_rect(RectF::new(plaque.right() - 18.0, plaque.y + 5.5, 12.0, 3.2)),
                             self.brush(rgb_a(if beep_on { c2 } else { c1 }, 0.86 * va)),
                         );
+
+                        // Iconic miniature Akita Neru Yellow Flip Phone (Keitai) tucked in bottom-right of plaque!
+                        // Buzzes, vibrates, lights its LCD screen & radiates call arcs when Reactivo is ON!
+                        let rx_ph = if rx > 0.0 && ui.media.playing { rx } else { 0.0 };
+                        let ph_beat = if rx_ph > 0.0 { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
+                        let ph_bass = if rx_ph > 0.0 { ui.reactive_fx(ui.audio_bass) } else { 0.0 };
+                        let ph_treb = if rx_ph > 0.0 { ui.reactive_fx(ui.audio_treble) } else { 0.0 };
+                        let buzz_x = if rx_ph > 0.0 {
+                            (t_now * 44.0).sin() * (0.75 * ph_bass + 1.45 * ph_beat).min(2.1)
+                        } else {
+                            0.0
+                        };
+                        let ph_hop = -(ph_beat * 2.0 + ph_bass * 0.9).min(2.8);
+                        let ph_tilt = -14.0 + if rx_ph > 0.0 {
+                            (t_now * 36.0).cos() * (5.5 * ph_bass + 9.0 * ph_beat).min(14.0)
+                        } else {
+                            0.0
+                        };
+                        let ph_s = 1.0 + (0.14 * ph_beat + 0.06 * ph_bass).min(0.22);
+                        let cx_p = plaque.right() - 12.5 + buzz_x;
+                        let cy_p = plaque.bottom() - 10.5 + ph_hop;
+                        let rot_ph = Matrix3x2::rotation(ph_tilt, cx_p, cy_p);
+                        self.d2d_ctx.SetTransform(&rot_ph);
+                        if rx_ph > 0.0 && (ph_beat + ph_bass) > 0.08 {
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE {
+                                    point: pt(cx_p, cy_p),
+                                    radiusX: 7.4 * ph_s + 2.4 + 1.6 * ph_beat,
+                                    radiusY: 9.8 * ph_s + 2.0 + 1.3 * ph_beat,
+                                },
+                                self.brush(rgb_a(c1.lerp(c2, 0.45), ((0.14 + 0.28 * ph_beat + 0.12 * ph_bass) * va).min(0.48))),
+                            );
+                        }
+                        let pw = 8.4 * ph_s;
+                        let ph = 15.4 * ph_s;
+                        let x_p = cx_p - pw * 0.5;
+                        let y_p = cy_p - ph * 0.5;
+                        let dk_bd = self.brush(rgba(0.08, 0.07, 0.05, 0.94 * va));
+                        let yellow_br = self.brush(rgb_a(c1, 0.98 * va));
+
+                        // Protruding antenna stub on upper-right + flashing amber-white LED tip
+                        self.d2d_ctx.FillRoundedRectangle(
+                            &rounded_rect(RectF::new(x_p + pw - 2.3 * ph_s, y_p - 3.1 * ph_s, 1.4 * ph_s, 3.6 * ph_s), 0.7 * ph_s),
+                            dk_bd,
+                        );
+                        let tip_col = if rx_ph > 0.0 && (ph_treb + ph_beat) > 0.22 {
+                            rgba(1.0, 0.98, 0.80, 0.99 * va)
+                        } else {
+                            rgb_a(c2, 0.92 * va)
+                        };
+                        self.d2d_ctx.FillEllipse(
+                            &D2D1_ELLIPSE { point: pt(x_p + pw - 1.6 * ph_s, y_p - 3.2 * ph_s), radiusX: 1.05 * ph_s, radiusY: 1.05 * ph_s },
+                            self.brush(tip_col),
+                        );
+                        // Cute strap loop at bottom-left corner
+                        self.d2d_ctx.DrawEllipse(
+                            &D2D1_ELLIPSE { point: pt(x_p - 0.8 * ph_s, y_p + ph - 1.1 * ph_s), radiusX: 1.2 * ph_s, radiusY: 1.6 * ph_s },
+                            self.brush(rgb_a(c2, 0.86 * va)),
+                            0.85,
+                            None,
+                        );
+                        // Upper lid body
+                        let lid_h = ph * 0.52;
+                        let lid_r = rounded_rect(RectF::new(x_p, y_p, pw, lid_h), 1.8 * ph_s);
+                        self.d2d_ctx.FillRoundedRectangle(&lid_r, yellow_br);
+                        self.d2d_ctx.DrawRoundedRectangle(&lid_r, dk_bd, 0.85, None);
+                        // Speaker slit above LCD
+                        self.d2d_ctx.DrawLine(
+                            pt(cx_p - 1.4 * ph_s, y_p + 1.3 * ph_s),
+                            pt(cx_p + 1.4 * ph_s, y_p + 1.3 * ph_s),
+                            dk_bd,
+                            0.75,
+                            Some(&self.round_stroke),
+                        );
+                        // Recessed LCD screen (brightens to glowing amber-yellow on beats!)
+                        let scr_r = RectF::new(x_p + 1.2 * ph_s, y_p + 2.2 * ph_s, pw - 2.4 * ph_s, lid_h - 3.3 * ph_s);
+                        let scr_col = if rx_ph > 0.0 && ph_beat > 0.25 {
+                            rgb_a(c1.lerp(crate::ui_layout::Rgb::new(1.0, 0.96, 0.72), (0.35 + 0.45 * ph_beat).min(0.85)), 0.96 * va)
+                        } else {
+                            rgba(0.08, 0.12, 0.08, 0.96 * va)
+                        };
+                        self.d2d_ctx.FillRoundedRectangle(&rounded_rect(scr_r, 0.8 * ph_s), self.brush(scr_col));
+                        let bar_col = if rx_ph > 0.0 && ph_beat > 0.25 {
+                            rgba(0.10, 0.08, 0.04, 0.86 * va)
+                        } else {
+                            rgb_a(c1, 0.86 * va)
+                        };
+                        let bbr = self.brush(bar_col);
+                        self.d2d_ctx.DrawLine(pt(scr_r.x + 0.8 * ph_s, scr_r.y + 1.4 * ph_s), pt(scr_r.right() - 1.2 * ph_s, scr_r.y + 1.4 * ph_s), bbr, 0.7, None);
+                        self.d2d_ctx.DrawLine(pt(scr_r.x + 0.8 * ph_s, scr_r.y + 2.7 * ph_s), pt(scr_r.right() - 2.2 * ph_s, scr_r.y + 2.7 * ph_s), bbr, 0.7, None);
+
+                        // Lower keypad body
+                        let bot_y = y_p + lid_h + 0.3 * ph_s;
+                        let bot_h = ph - lid_h - 0.3 * ph_s;
+                        let bot_r = rounded_rect(RectF::new(x_p + 0.2 * ph_s, bot_y, pw - 0.4 * ph_s, bot_h), 1.6 * ph_s);
+                        self.d2d_ctx.FillRoundedRectangle(&bot_r, yellow_br);
+                        self.d2d_ctx.DrawRoundedRectangle(&bot_r, dk_bd, 0.85, None);
+                        // Dark metallic horizontal flip hinge
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(x_p - 0.2 * ph_s, cy_p, pw + 0.4 * ph_s, 1.15 * ph_s)),
+                            dk_bd,
+                        );
+                        // Call keys (green/amber) + 3x3 keypad dot matrix
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(x_p + 1.3 * ph_s, bot_y + 1.3 * ph_s, 1.6 * ph_s, 0.9 * ph_s)),
+                            self.brush(rgba(0.18, 0.78, 0.34, 0.92 * va)),
+                        );
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(x_p + pw - 2.9 * ph_s, bot_y + 1.3 * ph_s, 1.6 * ph_s, 0.9 * ph_s)),
+                            self.brush(rgb_a(c2, 0.96 * va)),
+                        );
+                        let key_dark = self.brush(rgba(0.12, 0.11, 0.08, 0.86 * va));
+                        for kr in 0..3usize {
+                            for kc in 0..3usize {
+                                let kx = x_p + 1.5 * ph_s + kc as f32 * 2.0 * ph_s;
+                                let ky = bot_y + 2.75 * ph_s + kr as f32 * 1.35 * ph_s;
+                                self.d2d_ctx.FillRectangle(
+                                    &d2d_rect(RectF::new(kx, ky, 1.25 * ph_s, 0.85 * ph_s)),
+                                    key_dark,
+                                );
+                            }
+                        }
+                        self.d2d_ctx.SetTransform(&Matrix3x2::identity());
+                        // Concentric vibrating call/signal arcs (( [phone] )) & amber antenna sparks
+                        if rx_ph > 0.0 && (ph_beat + ph_bass + ph_treb * 0.5) > 0.16 {
+                            let arc_a = ((0.34 + 0.56 * (ph_beat * 0.8 + ph_bass * 0.4)) * va).min(0.94);
+                            let abr = self.brush(rgb_a(c1, arc_a));
+                            let abr2 = self.brush(rgb_a(c2, arc_a * 0.85));
+                            let spread = 1.6 + 2.0 * ph_beat;
+                            self.d2d_ctx.DrawLine(pt(cx_p - 6.6 - spread * 0.5, cy_p - 3.6), pt(cx_p - 7.4 - spread * 0.5, cy_p), abr, 1.0, Some(&self.round_stroke));
+                            self.d2d_ctx.DrawLine(pt(cx_p - 7.4 - spread * 0.5, cy_p), pt(cx_p - 6.6 - spread * 0.5, cy_p + 3.6), abr, 1.0, Some(&self.round_stroke));
+                            self.d2d_ctx.DrawLine(pt(cx_p + 6.4 + spread * 0.5, cy_p - 3.6), pt(cx_p + 7.2 + spread * 0.5, cy_p), abr, 1.0, Some(&self.round_stroke));
+                            self.d2d_ctx.DrawLine(pt(cx_p + 7.2 + spread * 0.5, cy_p), pt(cx_p + 6.4 + spread * 0.5, cy_p + 3.6), abr, 1.0, Some(&self.round_stroke));
+                            self.d2d_ctx.DrawLine(pt(cx_p + 8.6 + spread * 0.8, cy_p - 5.2), pt(cx_p + 9.6 + spread * 0.8, cy_p), abr2, 0.85, Some(&self.round_stroke));
+                            self.d2d_ctx.DrawLine(pt(cx_p + 9.6 + spread * 0.8, cy_p), pt(cx_p + 8.6 + spread * 0.8, cy_p + 5.2), abr2, 0.85, Some(&self.round_stroke));
+                            if ph_treb > 0.22 {
+                                let sp_br = self.brush(rgba(1.0, 0.96, 0.72, (0.45 + 0.45 * ph_treb).min(0.95) * va));
+                                let drift = (t_now * 7.0).sin() * 1.2;
+                                self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(cx_p + 2.8 + drift, y_p - 4.8 - ph_treb * 1.8), radiusX: 1.0, radiusY: 1.0 }, sp_br);
+                                self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(cx_p + 6.0 - drift, y_p - 6.0 - ph_beat * 1.5), radiusX: 0.85, radiusY: 0.85 }, sp_br);
+                            }
+                        }
 
                         // Row 3 Physical Flip-Phone Numeric Keypad Tray
                         let dock = RectF::new(card_ox + 8.0, f.dock_y, f.card_w - 16.0, f.dock_h);

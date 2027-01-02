@@ -3,7 +3,6 @@ use super::super::{FrameCtx, GlassRenderer};
 use crate::theme::BgStyle;
 use crate::ui_layout::{lerp, RectF, ResizeEdge, UiState};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP;
-use windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE;
 
 impl GlassRenderer {
     pub(in super::super) unsafe fn draw_rim_and_effects(&self, f: &FrameCtx, ui: &UiState) {
@@ -89,41 +88,66 @@ impl GlassRenderer {
                 .DrawRoundedRectangle(&outer_rr, &rim_br, rim_w, None);
         }
 
-        // 5a. Extra Prismatic Liquid Glass Inner Refraction Ring (Oscuro & Claro)
-        if design.bg == BgStyle::Aurora && f.refract_active {
+        // 5a. Extra Prismatic Liquid Glass Inner Refraction Ring (all themes when Cristal FX != OFF)
+        if f.refract_active {
             let refr_rect = RectF::new(gx + 2.4, 2.4, (gw - 4.8).max(4.0), (gh - 4.8).max(4.0));
             let refr_rr = rounded_rect(refr_rect, (corner_r - 1.9).max(2.0));
-            let prism_stops = [
-                D2D1_GRADIENT_STOP {
-                    position: 0.0,
-                    color: rgba(1.0, 1.0, 1.0, if f.light { 0.72 } else { 0.42 }),
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 0.28,
-                    color: rgba(0.42, 0.86, 1.0, if f.light { 0.28 } else { 0.22 }),
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 0.55,
-                    color: rgba(1.0, 1.0, 1.0, 0.05),
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 0.82,
-                    color: rgba(0.96, 0.56, 0.94, if f.light { 0.24 } else { 0.20 }),
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 1.0,
-                    color: rgba(1.0, 1.0, 1.0, if f.light { 0.64 } else { 0.36 }),
-                },
-            ];
+            let prism_stops = if design.bg == BgStyle::Aurora {
+                [
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: rgba(1.0, 1.0, 1.0, if f.light { 0.72 } else { 0.42 }),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.28,
+                        color: rgba(0.42, 0.86, 1.0, if f.light { 0.28 } else { 0.22 }),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.55,
+                        color: rgba(1.0, 1.0, 1.0, 0.05),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.82,
+                        color: rgba(0.96, 0.56, 0.94, if f.light { 0.24 } else { 0.20 }),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: rgba(1.0, 1.0, 1.0, if f.light { 0.64 } else { 0.36 }),
+                    },
+                ]
+            } else {
+                [
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: rgba(1.0, 1.0, 1.0, if f.light { 0.56 } else { 0.34 }),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.28,
+                        color: rgb_a(c1, if f.light { 0.24 } else { 0.22 }),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.55,
+                        color: rgba(1.0, 1.0, 1.0, 0.04),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.82,
+                        color: rgb_a(c2, if f.light { 0.22 } else { 0.20 }),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: rgba(1.0, 1.0, 1.0, if f.light { 0.48 } else { 0.28 }),
+                    },
+                ]
+            };
             if let Ok(pr_br) = self.create_linear_brush(pt(gx, 0.0), pt(gx + gw, gh), &prism_stops) {
                 self.d2d_ctx
-                    .DrawRoundedRectangle(&refr_rr, &pr_br, 1.15, None);
+                    .DrawRoundedRectangle(&refr_rr, &pr_br, 1.10, None);
             }
         }
 
         // 5b. Cyberpunk HUD Corner L-Brackets (Tokyo theme — corner-radius-safe & stretches on beats)
         if design.bg == BgStyle::CyberHud {
-            let rx_b = ui.audio_beat * ui.reactive_intensity();
+            let rx_b = if ui.media.playing { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
             let arm = 12.0f32 + (7.0 * rx_b).min(9.0);
             let pad = (corner_r * 0.34).max(3.0);
             let lw = 2.0 + (1.2 * rx_b).min(1.5);
@@ -174,6 +198,36 @@ impl GlassRenderer {
             self.d2d_ctx.DrawLine(pt(x1, y0), pt(x1, y0 + 6.5), br_g, 1.35, None);
             self.d2d_ctx.DrawLine(pt(x0, y1 - 6.5), pt(x0, y1), br_g, 1.35, None);
             self.d2d_ctx.DrawLine(pt(x0, y1), pt(x0 + 6.5, y1), br_g, 1.35, None);
+        }
+
+        // 5d. DMC5 Dante Gothic Corner Claws + Gunmetal Brackets & Molten Diamonds (always visible at rest)
+        if design.bg == BgStyle::RebellionHell {
+            let pad = (corner_r * 0.40).max(5.0);
+            let arm = 8.5f32;
+            let x0 = gx + pad;
+            let y0 = pad;
+            let x1 = gx + gw - pad;
+            let y1 = gh - pad;
+            let gm_br = self.brush(rgba(0.80, 0.82, 0.87, 0.72));
+            let c1_br = self.brush(rgb_a(c1, 0.88));
+            let c2_br = self.brush(rgb_a(c2, 0.92));
+            // Angular brushed-gunmetal corner brackets
+            self.d2d_ctx.DrawLine(pt(x0, y0 + arm), pt(x0, y0), gm_br, 1.4, None);
+            self.d2d_ctx.DrawLine(pt(x0, y0), pt(x0 + arm, y0), gm_br, 1.4, None);
+            self.d2d_ctx.DrawLine(pt(x1 - arm, y0), pt(x1, y0), gm_br, 1.4, None);
+            self.d2d_ctx.DrawLine(pt(x1, y0), pt(x1, y0 + arm), gm_br, 1.4, None);
+            self.d2d_ctx.DrawLine(pt(x0, y1 - arm), pt(x0, y1), gm_br, 1.4, None);
+            self.d2d_ctx.DrawLine(pt(x0, y1), pt(x0 + arm, y1), gm_br, 1.4, None);
+            self.d2d_ctx.DrawLine(pt(x1 - arm, y1), pt(x1, y1), gm_br, 1.4, None);
+            self.d2d_ctx.DrawLine(pt(x1, y1), pt(x1, y1 - arm), gm_br, 1.4, None);
+            // Inner crimson claws on top-left / bottom-right + molten corner diamonds on top-right / bottom-left
+            self.fill_triangle(&self.d2d_ctx, pt(x0 + 1.0, y0 + 1.0), pt(x0 + 6.8, y0 + 1.0), pt(x0 + 1.0, y0 + 6.8), c1_br);
+            self.fill_triangle(&self.d2d_ctx, pt(x1 - 1.0, y1 - 1.0), pt(x1 - 6.8, y1 - 1.0), pt(x1 - 1.0, y1 - 6.8), c1_br);
+            for &(dx_d, dy_d) in &[(x1 - 1.5, y0 + 1.5), (x0 + 1.5, y1 - 1.5)] {
+                let d = 2.0f32;
+                self.fill_triangle(&self.d2d_ctx, pt(dx_d, dy_d - d), pt(dx_d + d, dy_d), pt(dx_d, dy_d + d), c2_br);
+                self.fill_triangle(&self.d2d_ctx, pt(dx_d, dy_d - d), pt(dx_d, dy_d + d), pt(dx_d - d, dy_d), c2_br);
+            }
         }
 
         // 6. Theme-Aware Audio-Reactive Perimeter Effect (soft-knee shaped so `Alto` pulses cleanly without pinning)
@@ -333,27 +387,30 @@ impl GlassRenderer {
                         self.d2d_ctx.DrawLine(pt(gx + gw - pad - sl, gh - pad), pt(gx + gw - pad, gh - pad - sl), sbr, 0.9, None);
                     }
                     BgStyle::RebellionHell => {
-                        // DMC5 Dante molten crimson <-> magma-orange Devil Trigger blaze + Royal Guard corner flares
+                        // DMC5 Dante calibrated molten crimson <-> magma-orange Devil Trigger blaze + crisp corner diamond flares
                         let dn_stops = [
-                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, (0.98 * bass_glow).min(0.99)) },
-                            D2D1_GRADIENT_STOP { position: 0.52, color: rgb_a(c2, (0.94 * max_glow).min(0.99)) },
-                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c1, (0.96 * treb_glow).min(0.99)) },
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, (0.94 * bass_glow).min(0.96)) },
+                            D2D1_GRADIENT_STOP { position: 0.52, color: rgb_a(c2, (0.90 * max_glow).min(0.95)) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c1, (0.92 * treb_glow).min(0.95)) },
                         ];
                         if let Ok(dbr) = self.create_linear_brush(pt(gx, gh), pt(gx + gw, 0.0), &dn_stops) {
-                            self.d2d_ctx.DrawRoundedRectangle(&outer_rr, &dbr, 1.70 + 1.55 * max_glow.min(1.0), None);
+                            self.d2d_ctx.DrawRoundedRectangle(&outer_rr, &dbr, 1.55 + 1.35 * max_glow.min(1.0), None);
                         }
                         let pad = (corner_r * 0.42).max(5.5);
-                        let rad = 2.2 + 2.0 * bass_glow.min(1.0);
-                        let ebr = self.brush(rgb_a(c2, (0.94 * max_glow).min(0.99)));
-                        let wbr = self.brush(rgba(1.0, 0.95, 0.80, (0.88 * max_glow).min(0.96)));
+                        let rad = 2.0 + 1.6 * bass_glow.min(1.0);
+                        let ebr = self.brush(rgb_a(c2, (0.90 * max_glow).min(0.96)));
+                        let wbr = self.brush(rgba(1.0, 0.95, 0.80, (0.86 * max_glow).min(0.95)));
                         for &(ex, ey) in &[
                             (gx + pad, pad),
                             (gx + gw - pad, pad),
                             (gx + pad, gh - pad),
                             (gx + gw - pad, gh - pad),
                         ] {
-                            self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(ex, ey), radiusX: rad, radiusY: rad }, ebr);
-                            self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(ex, ey), radiusX: rad * 0.45, radiusY: rad * 0.45 }, wbr);
+                            self.fill_triangle(&self.d2d_ctx, pt(ex, ey - rad), pt(ex + rad, ey), pt(ex, ey + rad), ebr);
+                            self.fill_triangle(&self.d2d_ctx, pt(ex, ey - rad), pt(ex, ey + rad), pt(ex - rad, ey), ebr);
+                            let ir = rad * 0.45;
+                            self.fill_triangle(&self.d2d_ctx, pt(ex, ey - ir), pt(ex + ir, ey), pt(ex, ey + ir), wbr);
+                            self.fill_triangle(&self.d2d_ctx, pt(ex, ey - ir), pt(ex, ey + ir), pt(ex - ir, ey), wbr);
                         }
                     }
                     BgStyle::VintageDeck => {

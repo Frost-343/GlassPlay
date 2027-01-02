@@ -587,7 +587,9 @@ impl App {
         if prev_acrylic != now_acrylic {
             self.resize_surface_to(self.ui.mode);
         }
-        if !self.ui.cfg.tint_level.is_enabled() {
+        // Keep the current track's cover palette intact even while tint_level == Off so
+        // re-enabling Tinte paints the active album cover immediately without waiting for a track change.
+        if !self.renderer.has_artwork() {
             self.ui.set_target_palette(pal.accent1, pal.accent2);
         }
     }
@@ -679,10 +681,29 @@ impl App {
                 self.resize_surface_to(self.ui.mode);
             }
             ChipId::Tint => {
+                let was_enabled = self.ui.cfg.tint_level.is_enabled();
                 let next = self.ui.cfg.tint_level.next();
                 self.ui.cfg.tint_level = next;
                 self.ui.cfg.adaptive_tint = next.is_enabled();
                 self.ui.cfg.save();
+                if next.is_enabled() {
+                    if let Some(cover_pal) = self.renderer.cached_cover_palette() {
+                        if !was_enabled {
+                            // Snap immediately when turning Tinte from OFF -> ON so the background
+                            // paints right away even if music is paused.
+                            self.ui.apply_cover_palette_now(cover_pal);
+                        } else {
+                            self.ui.set_target_cover_palette(cover_pal);
+                        }
+                    } else if let Some(cover_pal) = self
+                        .renderer
+                        .update_artwork(&self.ui.media.track_key, self.ui.media.artwork_bytes.as_ref())
+                    {
+                        self.ui.apply_cover_palette_now(cover_pal);
+                    } else if self.ui.media.connected {
+                        self.smtc.send(MediaCommand::RefreshArtwork);
+                    }
+                }
                 self.ui.show_toast(format!("Tinte: {}", next.label()));
             }
             ChipId::LightGlass => {

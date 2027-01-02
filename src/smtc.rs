@@ -1,12 +1,14 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use windows::core::PCWSTR;
+use windows::core::{Interface, PCWSTR};
+use windows::Foundation::{EventRegistrationToken, TypedEventHandler};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
     GlobalSystemMediaTransportControlsSessionMediaProperties,
-    GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus, MediaPropertiesChangedEventArgs,
 };
 use windows::Storage::Streams::{Buffer, DataReader, InputStreamOptions};
 use windows::Win32::Foundation::HWND;
@@ -18,8 +20,19 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 const WINDOWS_TO_UNIX_EPOCH_SECS: u64 = 11_644_473_600;
 /// Hold the current track briefly while browsers (e.g. YouTube Music web) drop/reset SMTC between songs.
 const IDLE_GRACE: Duration = Duration::from_millis(3200);
-/// Keep polling the thumbnail briefly after a track change so delayed web artwork updates apply.
-const ART_REFRESH_WINDOW: Duration = Duration::from_millis(2400);
+/// Fast-poll window immediately after track changes or SMTC MediaPropertiesChanged push events.
+const ART_FAST_WINDOW: Duration = Duration::from_millis(2200);
+/// Extended window to catch delayed or two-stage (placeholder -> real) cover-art pushes.
+const ART_REFRESH_WINDOW: Duration = Duration::from_millis(8000);
+/// Extra verification window after new cover bytes arrive so placeholders/out-of-order skips get replaced.
+const ART_POST_ARRIVAL_VERIFY: Duration = Duration::from_millis(2500);
+/// Grace period before clearing a previous track's cover when the new track's thumbnail is still `None`.
+const ART_STALE_CLEAR_GRACE: Duration = Duration::from_millis(1200);
+/// Fast retry cadence whenever a connected track still has no thumbnail bytes.
+const ART_MISSING_RETRY_INTERVAL: Duration = Duration::from_millis(500);
+/// Periodic safety-net verification while playing (catches silent stream replacements without SMTC events).
+const ART_PERIODIC_CHECK_INTERVAL: Duration = Duration::from_millis(2000);
+const MAX_THUMB_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaState {
@@ -60,6 +73,7 @@ pub enum MediaCommand {
     Prev,
     SeekMs(u64),
     OpenSpotify,
+    RefreshArtwork,
 }
 
 pub struct SmtcController {
@@ -72,6 +86,7 @@ impl SmtcController {
         F: Fn(MediaState) + Send + 'static,
     {
         let (tx, rx): (Sender<MediaCommand>, Receiver<MediaCommand>) = mpsc::channel();
+        let tx_events = tx.clone();
 
         thread::spawn(move || {
             struct ComGuard(bool);
@@ -85,11 +100,20 @@ impl SmtcController {
             let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() });
 
             let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
+            let mut subscribed: Option<(
+                usize,
+                GlobalSystemMediaTransportControlsSession,
+                EventRegistrationToken,
+            )> = None;
+            let props_event_dirty = Arc::new(AtomicBool::new(false));
             let mut cached_track_key = String::new();
             let mut cached_artwork: Option<Arc<[u8]>> = None;
             let mut artwork_rev: u64 = 0;
             let mut last_emitted_art_rev: u64 = 0;
+            let mut art_fast_until: Option<Instant> = None;
             let mut art_refresh_until: Option<Instant> = None;
+            let mut art_stale_clear_at: Option<Instant> = None;
+            let mut last_art_read: Option<Instant> = None;
             let mut art_pending_clear = false;
             let mut idle_since: Option<Instant> = None;
             let mut last_playing_app_id: Option<(String, Instant)> = None;
@@ -97,44 +121,65 @@ impl SmtcController {
 
             loop {
                 if manager.is_none() {
+                    if let Some((_, old_s, tok)) = subscribed.take() {
+                        let _ = old_s.RemoveMediaPropertiesChanged(tok);
+                    }
                     manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                         .ok()
                         .and_then(|op| op.get().ok());
                 }
 
                 let now = Instant::now();
-                let art_fast = art_refresh_until.is_some_and(|until| now < until);
+                let art_fast = art_fast_until.is_some_and(|until| now < until);
                 let timeout = if art_fast {
-                    Duration::from_millis(75)
+                    Duration::from_millis(85)
                 } else if idle_since.is_some() {
                     Duration::from_millis(160)
                 } else {
                     Duration::from_millis(320)
                 };
 
+                let mut force_art = props_event_dirty.swap(false, Ordering::AcqRel);
                 match rx.recv_timeout(timeout) {
                     Ok(cmd) => {
                         let sticky_id = last_playing_app_id
                             .as_ref()
                             .and_then(|(id, ts)| (ts.elapsed() < IDLE_GRACE).then_some(id.as_str()));
                         let mut skip_cmd = matches!(cmd, MediaCommand::Next | MediaCommand::Prev);
+                        force_art |= matches!(cmd, MediaCommand::RefreshArtwork);
                         handle_command(&manager, cmd, sticky_id);
                         while let Ok(more) = rx.try_recv() {
                             skip_cmd |= matches!(more, MediaCommand::Next | MediaCommand::Prev);
+                            force_art |= matches!(more, MediaCommand::RefreshArtwork);
                             handle_command(&manager, more, sticky_id);
                         }
-                        if skip_cmd {
-                            art_refresh_until = Some(Instant::now() + ART_REFRESH_WINDOW);
+                        if skip_cmd || force_art {
+                            let t = Instant::now();
+                            art_fast_until = Some(t + ART_FAST_WINDOW);
+                            art_refresh_until = Some(t + ART_REFRESH_WINDOW);
+                            last_art_read = None;
                         }
-                        thread::sleep(Duration::from_millis(35));
+                        if !force_art || skip_cmd {
+                            thread::sleep(Duration::from_millis(35));
+                        }
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+                if props_event_dirty.swap(false, Ordering::AcqRel) {
+                    force_art = true;
+                    let t = Instant::now();
+                    art_fast_until = Some(t + ART_FAST_WINDOW);
+                    art_refresh_until = Some(t + ART_REFRESH_WINDOW);
+                    last_art_read = None;
                 }
 
                 // Recover SMTC manager if Explorer/RPC disconnected
                 if let Some(m) = &manager {
                     if m.GetSessions().is_err() {
+                        if let Some((_, old_s, tok)) = subscribed.take() {
+                            let _ = old_s.RemoveMediaPropertiesChanged(tok);
+                        }
                         manager = None;
                     }
                 }
@@ -143,15 +188,46 @@ impl SmtcController {
                     .as_ref()
                     .and_then(|(id, ts)| (ts.elapsed() < IDLE_GRACE).then_some(id.as_str()));
 
-                let (state, app_id) = poll_spotify_state(
+                let (state, app_id, active_session) = poll_spotify_state(
                     manager.as_ref(),
                     sticky_id,
+                    force_art,
                     &mut cached_track_key,
                     &mut cached_artwork,
                     &mut artwork_rev,
+                    &mut art_fast_until,
                     &mut art_refresh_until,
+                    &mut art_stale_clear_at,
+                    &mut last_art_read,
                     &mut art_pending_clear,
                 );
+
+                // Subscribe to SMTC MediaPropertiesChanged on the active session so delayed
+                // cover downloads wake us immediately instead of waiting on blind polls.
+                if let Some(sess) = active_session {
+                    let raw_ptr = sess.as_raw() as usize;
+                    let same = subscribed.as_ref().is_some_and(|(p, _, _)| *p == raw_ptr);
+                    if !same {
+                        if let Some((_, old_s, tok)) = subscribed.take() {
+                            let _ = old_s.RemoveMediaPropertiesChanged(tok);
+                        }
+                        let dirty_flag = props_event_dirty.clone();
+                        let tx_cb = tx_events.clone();
+                        let handler = TypedEventHandler::<
+                            GlobalSystemMediaTransportControlsSession,
+                            MediaPropertiesChangedEventArgs,
+                        >::new(move |_s, _args| {
+                            dirty_flag.store(true, Ordering::Release);
+                            let _ = tx_cb.send(MediaCommand::RefreshArtwork);
+                            Ok(())
+                        });
+                        if let Ok(tok) = sess.MediaPropertiesChanged(&handler) {
+                            subscribed = Some((raw_ptr, sess, tok));
+                        }
+                    }
+                } else if let Some((_, old_s, tok)) = subscribed.take() {
+                    let _ = old_s.RemoveMediaPropertiesChanged(tok);
+                }
 
                 if state.playing && !state.title.trim().is_empty() {
                     if let Some(id) = app_id {
@@ -172,7 +248,10 @@ impl SmtcController {
                         continue;
                     }
                     idle_since = None;
+                    art_fast_until = None;
                     art_refresh_until = None;
+                    art_stale_clear_at = None;
+                    last_art_read = None;
                     art_pending_clear = false;
                     cached_track_key.clear();
                     cached_artwork = None;
@@ -185,7 +264,11 @@ impl SmtcController {
                 }
 
                 idle_since = None;
-                if art_refresh_until.is_some_and(|until| Instant::now() >= until) {
+                let now_post = Instant::now();
+                if art_fast_until.is_some_and(|until| now_post >= until) {
+                    art_fast_until = None;
+                }
+                if art_refresh_until.is_some_and(|until| now_post >= until) {
                     art_refresh_until = None;
                 }
 
@@ -209,6 +292,9 @@ impl SmtcController {
                     last_emitted_art_rev = artwork_rev;
                     on_update(state);
                 }
+            }
+            if let Some((_, old_s, tok)) = subscribed.take() {
+                let _ = old_s.RemoveMediaPropertiesChanged(tok);
             }
         });
 
@@ -339,24 +425,33 @@ fn handle_command(
                 let _ = op.get();
             }
         }
-        MediaCommand::OpenSpotify => {}
+        MediaCommand::OpenSpotify | MediaCommand::RefreshArtwork => {}
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn poll_spotify_state(
     manager: Option<&GlobalSystemMediaTransportControlsSessionManager>,
     sticky_app_id: Option<&str>,
+    force_art: bool,
     cached_track_key: &mut String,
     cached_artwork: &mut Option<Arc<[u8]>>,
     artwork_rev: &mut u64,
+    art_fast_until: &mut Option<Instant>,
     art_refresh_until: &mut Option<Instant>,
+    art_stale_clear_at: &mut Option<Instant>,
+    last_art_read: &mut Option<Instant>,
     art_pending_clear: &mut bool,
-) -> (MediaState, Option<String>) {
+) -> (
+    MediaState,
+    Option<String>,
+    Option<GlobalSystemMediaTransportControlsSession>,
+) {
     let Some(mgr) = manager else {
-        return (MediaState::default(), None);
+        return (MediaState::default(), None, None);
     };
     let Some((session, app_id)) = find_spotify_session(mgr, sticky_app_id) else {
-        return (MediaState::default(), None);
+        return (MediaState::default(), None, None);
     };
 
     let status_enum = session
@@ -398,17 +493,29 @@ fn poll_spotify_state(
     let track_changed = has_title && track_key != *cached_track_key;
 
     if track_changed {
+        *art_fast_until = Some(now + ART_FAST_WINDOW);
         *art_refresh_until = Some(now + ART_REFRESH_WINDOW);
+        *art_stale_clear_at = Some(now + ART_STALE_CLEAR_GRACE);
+        *last_art_read = None;
         *art_pending_clear = true;
     }
 
+    let stale_grace_done = art_stale_clear_at.is_none_or(|until| now >= until);
     let window_done = art_refresh_until.is_none_or(|until| now >= until);
+    let missing_retry_due = cached_artwork.is_none()
+        && last_art_read.is_none_or(|t| now.duration_since(t) >= ART_MISSING_RETRY_INTERVAL);
+    let periodic_verify_due = playing
+        && last_art_read.is_none_or(|t| now.duration_since(t) >= ART_PERIODIC_CHECK_INTERVAL);
     let need_art_read = has_title
-        && (track_changed
+        && (force_art
+            || track_changed
             || art_refresh_until.is_some_and(|until| now < until)
-            || *art_pending_clear);
+            || *art_pending_clear
+            || missing_retry_due
+            || periodic_verify_due);
 
     if need_art_read {
+        *last_art_read = Some(now);
         if let Some(p) = &props {
             let art = read_thumbnail(p);
             match art {
@@ -417,24 +524,39 @@ fn poll_spotify_state(
                         *cached_artwork = Some(Arc::from(bytes));
                         *artwork_rev = artwork_rev.wrapping_add(1);
                         *art_pending_clear = false;
-                        // New cover arrived: stop fast-polling immediately
-                        *art_refresh_until = None;
+                        *art_stale_clear_at = None;
+                        // Keep a brief post-arrival verification window so two-stage placeholders
+                        // or out-of-order covers during fast skips get replaced by the real cover.
+                        *art_fast_until = Some(now + Duration::from_millis(450));
+                        let verify_until = now + ART_POST_ARRIVAL_VERIFY;
+                        *art_refresh_until = Some(
+                            art_refresh_until
+                                .map(|prev| prev.max(verify_until))
+                                .unwrap_or(verify_until),
+                        );
                     } else if *art_pending_clear && window_done {
                         *art_pending_clear = false;
+                        *art_stale_clear_at = None;
                     }
                 }
                 None => {
-                    if *art_pending_clear && window_done {
-                        *cached_artwork = None;
-                        *artwork_rev = artwork_rev.wrapping_add(1);
+                    if *art_pending_clear && stale_grace_done {
+                        if cached_artwork.is_some() {
+                            *cached_artwork = None;
+                            *artwork_rev = artwork_rev.wrapping_add(1);
+                        }
                         *art_pending_clear = false;
+                        *art_stale_clear_at = None;
                     }
                 }
             }
-        } else if *art_pending_clear && window_done {
-            *cached_artwork = None;
-            *artwork_rev = artwork_rev.wrapping_add(1);
+        } else if *art_pending_clear && stale_grace_done {
+            if cached_artwork.is_some() {
+                *cached_artwork = None;
+                *artwork_rev = artwork_rev.wrapping_add(1);
+            }
             *art_pending_clear = false;
+            *art_stale_clear_at = None;
         }
     }
 
@@ -458,6 +580,7 @@ fn poll_spotify_state(
             artwork_bytes: cached_artwork.clone(),
         },
         Some(app_id),
+        Some(session),
     )
 }
 
@@ -504,18 +627,36 @@ fn read_thumbnail(
 ) -> Option<Vec<u8>> {
     let thumb_ref = props.Thumbnail().ok()?;
     let stream = thumb_ref.OpenReadAsync().ok()?.get().ok()?;
-    let size = stream.Size().ok()?;
-    if size == 0 || size > 4 * 1024 * 1024 {
+    // Reset stream position to 0 in case the media player reuses a shared stream cursor
+    let _ = stream.Seek(0);
+    let reported_size = stream.Size().unwrap_or(0) as usize;
+    if reported_size > MAX_THUMB_BYTES {
         return None;
     }
 
-    let total = size as usize;
-    let mut bytes = Vec::with_capacity(total);
-    let buffer = Buffer::Create(size as u32).ok()?;
-    while bytes.len() < total {
-        let remaining = (total - bytes.len()) as u32;
+    let target_cap = if reported_size > 0 {
+        reported_size
+    } else {
+        64 * 1024
+    };
+    let mut bytes = Vec::with_capacity(target_cap);
+    let chunk_size: u32 = 65_536;
+    let buffer = Buffer::Create(chunk_size).ok()?;
+    loop {
+        if bytes.len() >= MAX_THUMB_BYTES {
+            break;
+        }
+        let to_read = if reported_size > 0 {
+            let rem = reported_size.saturating_sub(bytes.len());
+            if rem == 0 {
+                break;
+            }
+            (rem as u32).min(chunk_size)
+        } else {
+            chunk_size.min((MAX_THUMB_BYTES - bytes.len()) as u32)
+        };
         let read_buf = stream
-            .ReadAsync(&buffer, remaining, InputStreamOptions::None)
+            .ReadAsync(&buffer, to_read, InputStreamOptions::Partial)
             .ok()?
             .get()
             .ok()?;
@@ -528,7 +669,7 @@ fn read_thumbnail(
         bytes.resize(start + len, 0);
         reader.ReadBytes(&mut bytes[start..]).ok()?;
     }
-    if bytes.is_empty() {
+    if bytes.is_empty() || (reported_size > 0 && bytes.len() < reported_size) {
         return None;
     }
     Some(bytes)

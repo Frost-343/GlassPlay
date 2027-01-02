@@ -239,6 +239,14 @@ impl UiState {
         self.target_palette = next;
     }
 
+    /// Immediately applies a cover palette to both `cur_palette` and `target_palette`
+    /// (used when toggling `Tinte` from OFF -> ON so the background tints on the very next frame).
+    pub fn apply_cover_palette_now(&mut self, next: CoverPalette) {
+        self.cur_palette = next;
+        self.target_palette = next;
+        self.tint_pulse = 0.85;
+    }
+
     pub fn set_target_palette(&mut self, c1: Rgb, c2: Rgb) {
         self.set_target_cover_palette(CoverPalette::from_accents(c1, c2));
     }
@@ -380,29 +388,39 @@ impl UiState {
             ]
         };
 
-        // 1. Base crystal body color uses the true cover `ambient` tone (preserves moody/dark/pastel grounds)
+        // 1. Base crystal body color uses the true cover `ambient` tone (enriched slightly toward `c1`
+        //    without double-darkening `adapt_ambient`, so backgrounds visibly take on the cover's mood).
         let base_luma = (0.299 * p.base_rgb.r + 0.587 * p.base_rgb.g + 0.114 * p.base_rgb.b)
             .clamp(0.0, 1.0);
+        let amb_rich = if self.cur_palette.is_achromatic {
+            amb
+        } else {
+            amb.lerp_oklab(c1, if light { 0.14 } else { 0.22 })
+        };
         let tinted_base = if light {
             Rgb::new(
-                lerp(0.95, amb.r, 0.28),
-                lerp(0.96, amb.g, 0.28),
-                lerp(0.97, amb.b, 0.28),
+                lerp(0.955, amb_rich.r, 0.48),
+                lerp(0.965, amb_rich.g, 0.48),
+                lerp(0.975, amb_rich.b, 0.48),
             )
         } else if base_luma < 0.02 {
-            // Preserve deep OLED black while whispering the cover's ambient hue
-            Rgb::new(amb.r * 0.14, amb.g * 0.14, amb.b * 0.14)
-        } else {
-            let target_luma = base_luma.clamp(0.07, 0.23);
-            let amb_luma = (0.299 * amb.r + 0.587 * amb.g + 0.114 * amb.b).max(0.08);
-            let scale = (target_luma / amb_luma).clamp(0.14, 0.56);
+            // Preserve deep OLED black while clearly tinting the cover's hue
             Rgb::new(
-                (amb.r * scale).clamp(0.02, 0.28),
-                (amb.g * scale).clamp(0.02, 0.28),
-                (amb.b * scale).clamp(0.02, 0.28),
+                (amb_rich.r * 0.24).clamp(0.01, 0.16),
+                (amb_rich.g * 0.24).clamp(0.01, 0.16),
+                (amb_rich.b * 0.24).clamp(0.01, 0.16),
+            )
+        } else {
+            let target_luma = base_luma.clamp(0.11, 0.25);
+            let amb_luma = (0.299 * amb_rich.r + 0.587 * amb_rich.g + 0.114 * amb_rich.b).max(0.08);
+            let scale = (target_luma / amb_luma).clamp(0.45, 1.08);
+            Rgb::new(
+                (amb_rich.r * scale).clamp(0.03, 0.42),
+                (amb_rich.g * scale).clamp(0.03, 0.42),
+                (amb_rich.b * scale).clamp(0.03, 0.42),
             )
         };
-        p.base_rgb = p.base_rgb.lerp_oklab(tinted_base, (blend * 0.94).min(1.0));
+        p.base_rgb = p.base_rgb.lerp_oklab(tinted_base, (blend * 0.96).min(1.0));
         p.accent1 = c1;
         p.accent2 = c2;
 
@@ -982,6 +1000,53 @@ impl UiState {
             ChipId::Autostart => self.autostart,
             ChipId::PillControls => self.cfg.pill_controls,
             ChipId::PillSize | ChipId::GlassLevel | ChipId::Center | ChipId::Hide => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UiState;
+    use crate::config::{AppConfig, TintLevel};
+    use crate::palette::{CoverPalette, Rgb};
+    use crate::theme::ThemeId;
+
+    #[test]
+    fn tint_enabling_visibly_tints_dark_and_light_backgrounds() {
+        let vivid_red_cover = CoverPalette {
+            primary: Rgb::from_u8(235, 42, 62),
+            secondary: Rgb::from_u8(255, 162, 48),
+            ambient: Rgb::from_u8(150, 26, 38),
+            highlight: Rgb::from_u8(255, 198, 170),
+            is_achromatic: false,
+        };
+        for theme in [ThemeId::LiquidDark, ThemeId::LiquidLight, ThemeId::Dante, ThemeId::Vergil] {
+            let cfg = AppConfig {
+                theme,
+                tint_level: TintLevel::Off,
+                ..AppConfig::default()
+            };
+            let mut ui = UiState::new(cfg, false);
+            ui.media.connected = true;
+            let untouched = ui.effective_theme_palette().base_rgb;
+
+            ui.cfg.tint_level = TintLevel::Vivid;
+            ui.apply_cover_palette_now(vivid_red_cover);
+            let tinted = ui.effective_theme_palette().base_rgb;
+
+            assert!(
+                tinted.dist(untouched) > 0.08,
+                "theme {:?} base_rgb barely shifted when enabling Tint: {:?} -> {:?}",
+                theme,
+                untouched,
+                tinted
+            );
+            assert!(
+                tinted.r > tinted.b + 0.04,
+                "theme {:?} base_rgb did not take red cover hue: {:?}",
+                theme,
+                tinted
+            );
         }
     }
 }

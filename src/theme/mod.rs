@@ -294,6 +294,21 @@ pub struct CustomTheme {
     pub eq: ThemeId,
     #[serde(default)]
     pub pixel_font: bool,
+    /// Optional RGB override for card/pill base body color (`[r, g, b]` 0..=255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_base: Option<[u8; 3]>,
+    /// Optional RGB override for primary accent color (`[r, g, b]` 0..=255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_accent1: Option<[u8; 3]>,
+    /// Optional RGB override for secondary accent color (`[r, g, b]` 0..=255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_accent2: Option<[u8; 3]>,
+    /// Optional RGB override for font/text color (`[r, g, b]` 0..=255).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_text: Option<[u8; 3]>,
+    /// Optional corner radius override for Card (`4..=30` DIP; Pill/chip/capsule scale harmoniously).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_radius: Option<u8>,
 }
 
 impl CustomTheme {
@@ -307,16 +322,36 @@ impl CustomTheme {
             progress: base,
             eq: base,
             pixel_font: base == ThemeId::Minecraft,
+            custom_base: None,
+            custom_accent1: None,
+            custom_accent2: None,
+            custom_text: None,
+            custom_radius: None,
         }
     }
 
-    pub const fn design(&self) -> ThemeDesign {
+    pub fn design(&self) -> ThemeDesign {
         let bg_d = self.bg.design();
+        let (pill_radius, card_radius, chip_radius, capsule_radius) =
+            if let Some(rad) = self.custom_radius {
+                let cr = (rad as f32).clamp(4.0, 30.0);
+                let pr = (cr * 1.15).clamp(4.0, 26.0);
+                let chr = (cr * 0.42).clamp(2.0, 12.5);
+                let capr = (cr * 0.60).clamp(2.5, 17.0);
+                (pr, cr, chr, capr)
+            } else {
+                (
+                    bg_d.pill_radius,
+                    bg_d.card_radius,
+                    bg_d.chip_radius,
+                    bg_d.capsule_radius,
+                )
+            };
         ThemeDesign {
-            pill_radius: bg_d.pill_radius,
-            card_radius: bg_d.card_radius,
-            chip_radius: bg_d.chip_radius,
-            capsule_radius: bg_d.capsule_radius,
+            pill_radius,
+            card_radius,
+            chip_radius,
+            capsule_radius,
             bg: bg_d.bg,
             art: self.art.design().art,
             button: self.button.design().button,
@@ -325,13 +360,102 @@ impl CustomTheme {
         }
     }
 
-    pub const fn palette(&self) -> ThemePalette {
-        self.palette.palette()
+    pub fn palette(&self) -> ThemePalette {
+        let mut p = self.palette.palette();
+        let has_override = self.custom_base.is_some()
+            || self.custom_accent1.is_some()
+            || self.custom_accent2.is_some()
+            || self.custom_text.is_some();
+        if !has_override {
+            return p;
+        }
+
+        if let Some([r, g, b]) = self.custom_base {
+            let base = Rgb::from_u8(r, g, b);
+            p.base_rgb = base;
+            let luma = 0.299 * base.r + 0.587 * base.g + 0.114 * base.b;
+            let is_light = luma > 0.58;
+            p.is_light = is_light;
+            if is_light {
+                p.text_main = [0.06, 0.08, 0.12, 0.96];
+                p.text_sub = [0.14, 0.18, 0.24, 0.80];
+                p.text_muted = [0.22, 0.27, 0.34, 0.66];
+                p.surface_bg = [1.0, 1.0, 1.0, 0.44];
+                p.rail_bg = [0.08, 0.12, 0.18, 0.18];
+                p.rim_bevel = [1.0, 1.0, 1.0, 0.58];
+                p.wm_col = [0.12, 0.16, 0.24, 0.54];
+                p.toast_bg = [0.08, 0.10, 0.14, 0.88];
+            } else {
+                p.text_main = [0.96, 0.98, 1.0, 0.99];
+                p.text_sub = [0.78, 0.84, 0.92, 0.84];
+                p.text_muted = [0.58, 0.65, 0.76, 0.68];
+                p.surface_bg = [
+                    (base.r * 0.75 + 0.03).clamp(0.0, 1.0),
+                    (base.g * 0.75 + 0.03).clamp(0.0, 1.0),
+                    (base.b * 0.75 + 0.04).clamp(0.0, 1.0),
+                    0.78,
+                ];
+                p.rail_bg = [
+                    (base.r * 0.65 + 0.02).clamp(0.0, 1.0),
+                    (base.g * 0.65 + 0.02).clamp(0.0, 1.0),
+                    (base.b * 0.65 + 0.03).clamp(0.0, 1.0),
+                    0.84,
+                ];
+                p.rim_bevel = [0.90, 0.95, 1.0, 0.30];
+                p.wm_col = [0.78, 0.84, 0.92, 0.52];
+                p.toast_bg = [
+                    (base.r * 0.70).clamp(0.02, 0.18),
+                    (base.g * 0.70).clamp(0.02, 0.18),
+                    (base.b * 0.70).clamp(0.02, 0.20),
+                    0.95,
+                ];
+            }
+            p.acrylic_tint = (0x0A_u32 << 24) | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32);
+        }
+
+        if let Some([r, g, b]) = self.custom_accent1 {
+            let c1 = Rgb::from_u8(r, g, b);
+            p.accent1 = c1;
+            p.divider = [c1.r, c1.g, c1.b, 0.30];
+            p.surface_bg_hover = [c1.r, c1.g, c1.b, 0.24];
+            p.surface_bd = [c1.r, c1.g, c1.b, 0.44];
+            p.rail_fg = [c1.r, c1.g, c1.b, 0.98];
+            p.rim_mid_hi = [c1.r, c1.g, c1.b, 0.78];
+        }
+
+        if let Some([r, g, b]) = self.custom_accent2 {
+            let c2 = Rgb::from_u8(r, g, b);
+            p.accent2 = c2;
+            p.surface_bd_hover = [c2.r, c2.g, c2.b, 0.90];
+            p.thumb = [c2.r, c2.g, c2.b, 0.99];
+            p.rim_mid_lo = [c2.r, c2.g, c2.b, 0.68];
+        }
+
+        if let Some([r, g, b]) = self.custom_text {
+            let t = Rgb::from_u8(r, g, b);
+            let sub = t.lerp(p.base_rgb, 0.20);
+            let muted = t.lerp(p.base_rgb, 0.38);
+            p.text_main = [t.r, t.g, t.b, 0.99];
+            p.text_sub = [sub.r, sub.g, sub.b, 0.86];
+            p.text_muted = [muted.r, muted.g, muted.b, 0.72];
+            p.wm_col = [sub.r, sub.g, sub.b, 0.56];
+        }
+
+        p
     }
 
     #[inline]
-    pub const fn is_light(&self) -> bool {
-        self.palette.is_light()
+    pub fn is_light(&self) -> bool {
+        self.palette().is_light
+    }
+
+    #[inline]
+    pub fn has_advanced_overrides(&self) -> bool {
+        self.custom_base.is_some()
+            || self.custom_accent1.is_some()
+            || self.custom_accent2.is_some()
+            || self.custom_text.is_some()
+            || self.custom_radius.is_some()
     }
 }
 
@@ -556,6 +680,11 @@ mod tests {
             progress: ThemeId::StarRail,
             eq: ThemeId::Minecraft,
             pixel_font: true,
+            custom_base: Some([12, 16, 28]),
+            custom_accent1: Some([0, 245, 212]),
+            custom_accent2: Some([255, 46, 147]),
+            custom_text: Some([255, 232, 160]),
+            custom_radius: Some(22),
         };
         let d = mix.design();
         assert_eq!(d.bg, ThemeId::Zenless.design().bg);
@@ -563,10 +692,24 @@ mod tests {
         assert_eq!(d.button, ThemeId::Neru.design().button);
         assert_eq!(d.progress, ThemeId::StarRail.design().progress);
         assert_eq!(d.eq, ThemeId::Minecraft.design().eq);
-        assert_eq!(mix.palette().accent1, ThemeId::Miku.palette().accent1);
+        assert!((d.card_radius - 22.0).abs() < 1e-3);
+        let pal = mix.palette();
+        assert_eq!(pal.accent1, super::Rgb::from_u8(0, 245, 212));
+        assert_eq!(pal.accent2, super::Rgb::from_u8(255, 46, 147));
+        assert_eq!(pal.base_rgb, super::Rgb::from_u8(12, 16, 28));
+        let expected_txt = super::Rgb::from_u8(255, 232, 160);
+        assert!((pal.text_main[0] - expected_txt.r).abs() < 1e-4);
+        assert!((pal.text_main[1] - expected_txt.g).abs() < 1e-4);
+        assert!((pal.text_main[2] - expected_txt.b).abs() < 1e-4);
 
         let json = serde_json::to_string(&mix).expect("serialize CustomTheme");
         let back: super::CustomTheme = serde_json::from_str(&json).expect("deserialize CustomTheme");
         assert_eq!(back, mix);
+
+        // Legacy JSON without custom_* fields must still deserialize cleanly
+        let legacy = r#"{"name":"Legacy","palette":"vergil","bg":"vergil","art":"vergil","button":"vergil","progress":"vergil","eq":"vergil","pixel_font":false}"#;
+        let parsed: super::CustomTheme = serde_json::from_str(legacy).expect("legacy json");
+        assert_eq!(parsed.custom_text, None);
+        assert!(!parsed.has_advanced_overrides());
     }
 }

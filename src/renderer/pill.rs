@@ -687,7 +687,7 @@ impl GlassRenderer {
                     }
                 }
                 EqStyle::HellfireBars => {
-                    // 5 Dante crimson->magma hellfire spikes with bright ember caps
+                    // 5 Dante dual-layered crimson->magma hellfire flame spears with diamond ember peaks
                     let c2 = ui.effective_palette().1;
                     for i in 0..5 {
                         let lvl = lv[i];
@@ -699,12 +699,16 @@ impl GlassRenderer {
                         let tip = bot - h;
                         let col = ui.effective_accent().lerp(c2, (lvl * 0.85).clamp(0.0, 1.0));
                         self.fill_triangle(&self.d2d_ctx, pt(x, bot), pt(mid, tip), pt(x + 2.2, bot), self.brush(rgb_a(col, 0.96)));
+                        self.fill_triangle(&self.d2d_ctx, pt(x + 0.55, bot), pt(mid, bot - h * 0.55), pt(x + 1.65, bot), self.brush(rgba(1.0, 0.90, 0.56, 0.82)));
                         let py = if show_peaks && peak > lvl + 0.04 {
-                            (bot - (2.8 + 11.4 * peak) - 1.4).max(layout.pill_eq.y + 0.5)
+                            (bot - (2.8 + 11.4 * peak) - 1.3).max(layout.pill_eq.y + 0.5)
                         } else {
                             tip
                         };
-                        self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(x, py, 2.2, 1.4)), self.brush(rgba(1.0, 0.94, 0.76, 0.98)));
+                        let pd = 1.15f32;
+                        let pbr = self.brush(rgba(1.0, 0.95, 0.78, 0.98));
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid + pd * 0.8, py), pt(mid, py + pd), pbr);
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid, py + pd), pt(mid - pd * 0.8, py), pbr);
                     }
                 }
             }
@@ -1291,10 +1295,10 @@ impl GlassRenderer {
                 self.d2d_ctx.DrawLine(pt(tx - 2.0, cy + 2.3), pt(tx + 2.0, cy - 2.3), self.brush(rgba(0.98, 0.99, 1.0, 0.99)), 0.95, Some(&self.round_stroke));
             }
             ProgressStyle::StyleGauge => {
-                // Mini Dante molten crimson->magma gauge + fiery diamond playhead
+                // Mini Dante gunmetal-framed DSD gauge + crossguard pip + winged fiery diamond playhead
                 let rr = rounded_rect(track, 1.5);
                 self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(tr_col));
-                self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgb_a(c1, 0.56)), 0.7, None);
+                self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgba(0.76, 0.78, 0.83, 0.48)), 0.7, None);
                 if ratio > 0.002 {
                     let fill = RectF::new(track.x, track.y, (bar_w * ratio).max(bar_h), bar_h);
                     let stops = [
@@ -1304,8 +1308,15 @@ impl GlassRenderer {
                     if let Ok(lin) = self.create_linear_brush(pt(fill.x, cy), pt(fill.right(), cy), &stops) {
                         self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill, 1.5), &lin);
                     }
+                    self.d2d_ctx.DrawLine(pt(fill.x + 1.0, cy), pt(fill.right() - 1.0, cy), self.brush(rgba(1.0, 0.95, 0.78, 0.50)), 0.65, None);
                 }
+                // Mini gunmetal DSD crossguard hilt pip on left end
+                let gm_br = self.brush(rgba(0.80, 0.82, 0.87, 0.90));
+                self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(track.x - 0.8, cy - bar_h * 0.85, 1.4, bar_h * 1.7)), gm_br);
                 let d = 2.6f32;
+                // Side wing fins behind diamond playhead
+                self.fill_triangle(&self.d2d_ctx, pt(tx - d * 1.4, cy - 1.4), pt(tx - 0.8, cy), pt(tx - d * 1.4, cy + 1.4), gm_br);
+                self.fill_triangle(&self.d2d_ctx, pt(tx + d * 1.4, cy - 1.4), pt(tx + 0.8, cy), pt(tx + d * 1.4, cy + 1.4), gm_br);
                 let obr = self.brush(rgb_a(c2, 0.99));
                 self.fill_triangle(&self.d2d_ctx, pt(tx, cy - d), pt(tx + d * 1.15, cy), pt(tx, cy + d), obr);
                 self.fill_triangle(&self.d2d_ctx, pt(tx, cy - d), pt(tx, cy + d), pt(tx - d * 1.15, cy), obr);

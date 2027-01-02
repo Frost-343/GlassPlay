@@ -28,6 +28,12 @@ impl GlassRenderer {
         let (c1, c2, ts, outer_rr) = (f.c1, f.c2, f.ts, f.outer_rr);
         let (breath, op_norm, wash_op, glow_op, panel_op, tex_op) =
             (b.breath, b.op_norm, b.wash_op, b.glow_op, b.panel_op, b.tex_op);
+        let rx_int = ui.reactive_intensity();
+        let rx_live = rx_int > 0.0 && ui.media.playing;
+        let bass_r = if rx_live { ui.reactive_fx(ui.audio_bass) } else { 0.0 };
+        let beat_r = if rx_live { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
+        let treb_r = if rx_live { ui.reactive_fx(ui.audio_treble) } else { 0.0 };
+        let t_now = ui.anim_epoch.elapsed().as_secs_f32();
         match design.bg {
                 BgStyle::HyperOs => {
                     // Xiaomi HyperOS frosted graphite + warm Mi Orange ambient glow
@@ -84,10 +90,10 @@ impl GlassRenderer {
                         self.d2d_ctx.FillRoundedRectangle(&outer_rr, &ts_br);
                     }
                     // Active orange side pill accent
-                    let sh = (gh * 0.34).max(10.0);
+                    let sh = ((gh * 0.34) * (1.0 + 0.14 * bass_r)).clamp(10.0, (gh - 12.0).max(10.0));
                     self.d2d_ctx.FillRoundedRectangle(
                         &rounded_rect(RectF::new(gx + 1.6, (gh - sh) * 0.5, 2.6, sh), 1.3),
-                        self.brush(rgb_a(c1, 0.85)),
+                        self.brush(rgb_a(c1, (0.85 + 0.14 * beat_r).min(0.99))),
                     );
                     // HyperOS Control Center Row 1 glass card & Row 3 pill-dock
                     if ui.expand_t > 0.20 {
@@ -108,10 +114,18 @@ impl GlassRenderer {
                             0.95,
                             None,
                         );
-                        // Tiny live orange Super Island status pill top-right
+                        // Tiny live orange Super Island status pill top-right (expands leftward cleanly on bass/beats)
+                        let isl_w = 9.0 + 9.0 * bass_r + 4.0 * beat_r;
+                        let isl_x = plaque.right() - 7.0 - isl_w;
+                        if rx_live && beat_r > 0.18 {
+                            self.d2d_ctx.FillRoundedRectangle(
+                                &rounded_rect(RectF::new(isl_x - 2.0, plaque.y + 4.8, isl_w + 4.0, 6.4), 3.2),
+                                self.brush(rgb_a(c1, (0.28 * beat_r).min(0.38) * da)),
+                            );
+                        }
                         self.d2d_ctx.FillRoundedRectangle(
-                            &rounded_rect(RectF::new(plaque.right() - 16.0, plaque.y + 6.5, 9.0, 3.0), 1.5),
-                            self.brush(rgb_a(c1, 0.92 * da)),
+                            &rounded_rect(RectF::new(isl_x, plaque.y + 6.5, isl_w, 3.0), 1.5),
+                            self.brush(rgb_a(c1, (0.92 + 0.07 * beat_r).min(0.99) * da)),
                         );
 
                         let dock = RectF::new(card_ox + 9.0, f.dock_y, f.card_w - 18.0, f.dock_h);
@@ -176,7 +190,7 @@ impl GlassRenderer {
                         // Warm amber phosphor inner top sheen
                         self.d2d_ctx.FillRoundedRectangle(
                             &rounded_rect(RectF::new(vfd.x + 1.5, vfd.y + 1.5, vfd.w - 3.0, 11.0), 3.0),
-                            self.brush(rgb_a(c1, 0.07 * va)),
+                            self.brush(rgb_a(c1, (0.07 + 0.08 * bass_r) * va)),
                         );
                         self.d2d_ctx.DrawRoundedRectangle(
                             &vfd_rr,
@@ -184,16 +198,56 @@ impl GlassRenderer {
                             1.0,
                             None,
                         );
-                        // Tiny stereo L/R amber LEDs top-right of VFD display
-                        let led_a = if ui.media.playing { 0.92 * va } else { 0.28 * va };
+                        // Stereo L/R amber LEDs top-right of VFD display (driven independently by L/R peaks!)
+                        let l_lvl = if rx_live {
+                            ui.reactive_fx(ui.raw_audio.peak_l.max(ui.audio_bass * 0.65))
+                        } else {
+                            0.0
+                        };
+                        let r_lvl = if rx_live {
+                            ui.reactive_fx(ui.raw_audio.peak_r.max(ui.audio_treble * 0.65))
+                        } else {
+                            0.0
+                        };
+                        let led_l = if ui.media.playing { (0.42 + 0.57 * l_lvl).min(0.99) * va } else { 0.28 * va };
+                        let led_r = if ui.media.playing { (0.42 + 0.57 * r_lvl).min(0.99) * va } else { 0.28 * va };
+                        if rx_live && l_lvl > 0.25 {
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(vfd.right() - 12.0, vfd.y + 7.5), radiusX: 3.4, radiusY: 3.4 },
+                                self.brush(rgb_a(c1, (0.28 * l_lvl).min(0.36) * va)),
+                            );
+                        }
+                        if rx_live && r_lvl > 0.25 {
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(vfd.right() - 7.0, vfd.y + 7.5), radiusX: 3.4, radiusY: 3.4 },
+                                self.brush(rgb_a(c1, (0.28 * r_lvl).min(0.36) * va)),
+                            );
+                        }
                         self.d2d_ctx.FillEllipse(
                             &D2D1_ELLIPSE { point: pt(vfd.right() - 12.0, vfd.y + 7.5), radiusX: 1.5, radiusY: 1.5 },
-                            self.brush(rgb_a(c1, led_a)),
+                            self.brush(rgb_a(c1, led_l)),
                         );
                         self.d2d_ctx.FillEllipse(
                             &D2D1_ELLIPSE { point: pt(vfd.right() - 7.0, vfd.y + 7.5), radiusX: 1.5, radiusY: 1.5 },
-                            self.brush(rgb_a(c1, led_a * 0.85)),
+                            self.brush(rgb_a(c1, led_r)),
                         );
+                        // Tiny 5-segment amber-to-red VFD micro-VU bar along lower-right of VFD bezel when Reactivo is ON
+                        if rx_live {
+                            let vu_lvl = ui.reactive_fx(ui.audio_peak);
+                            for si in 0..5usize {
+                                let thresh = (si as f32 + 0.5) / 5.0;
+                                let lit = vu_lvl >= thresh * 0.85;
+                                let col = if si == 4 {
+                                    rgba(0.98, 0.34, 0.24, if lit { 0.94 * va } else { 0.16 * va })
+                                } else {
+                                    rgb_a(c1, if lit { 0.90 * va } else { 0.16 * va })
+                                };
+                                self.d2d_ctx.FillRectangle(
+                                    &d2d_rect(RectF::new(vfd.right() - 26.0 + si as f32 * 4.0, vfd.bottom() - 5.5, 2.9, 2.4)),
+                                    self.brush(col),
+                                );
+                            }
+                        }
                         // Row 3 Vintage Hi-Fi console bezel
                         let dock = RectF::new(card_ox + 8.0, f.dock_y, f.card_w - 16.0, f.dock_h);
                         let drr = rounded_rect(dock, 5.0);
@@ -280,8 +334,8 @@ impl GlassRenderer {
                     ];
                     if let Ok(orb) = self.create_radial_brush(
                         pt(gx + gw * 0.84, gh * 0.82),
-                        95.0,
-                        72.0,
+                        95.0 + 18.0 * bass_r,
+                        72.0 + 14.0 * bass_r,
                         &orb_stops,
                     ) {
                         self.d2d_ctx.FillRoundedRectangle(&outer_rr, &orb);
@@ -291,17 +345,38 @@ impl GlassRenderer {
                     self.d2d_ctx.DrawLine(
                         pt(gx + gw * 0.15, -10.0),
                         pt(gx + gw * 0.45, gh + 10.0),
-                        self.brush(rgba(1.0, 1.0, 1.0, 0.085 * tex_op)),
+                        self.brush(rgba(1.0, 1.0, 1.0, (0.085 + 0.065 * treb_r) * tex_op)),
                         26.0,
                         None,
                     );
                     self.d2d_ctx.DrawLine(
                         pt(gx + gw * 0.58, -10.0),
                         pt(gx + gw * 0.82, gh + 10.0),
-                        self.brush(rgba(1.0, 1.0, 1.0, 0.06 * tex_op)),
+                        self.brush(rgba(1.0, 1.0, 1.0, (0.06 + 0.055 * treb_r) * tex_op)),
                         14.0,
                         None,
                     );
+                    // Delicate glossy Frutiger Aero rising soap bubbles along right glass edge when Reactivo is ON
+                    if rx_live {
+                        for bi in 0..4usize {
+                            let bf = bi as f32;
+                            let life = (t_now * (0.25 + 0.07 * bf) + bf * 0.24).fract();
+                            let bx = gx + gw * (0.74 + 0.055 * bf) + (t_now * 1.8 + bf * 1.9).sin() * 3.8;
+                            let by = card_gh * (0.94 - life * 0.86);
+                            let br = 2.0 + 0.65 * (bi % 3) as f32 + 0.7 * beat_r;
+                            let ba = ((0.22 + 0.26 * treb_r) * (life * PI).sin()).min(0.52);
+                            self.d2d_ctx.DrawEllipse(
+                                &D2D1_ELLIPSE { point: pt(bx, by), radiusX: br, radiusY: br },
+                                self.brush(rgba(0.92, 0.99, 1.0, ba)),
+                                0.85,
+                                None,
+                            );
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(bx - br * 0.35, by - br * 0.35), radiusX: br * 0.26, radiusY: br * 0.26 },
+                                self.brush(rgba(1.0, 1.0, 1.0, ba * 1.2)),
+                            );
+                        }
+                    }
 
                     // Iconic upper-half white specular gloss reflection (anchored to Card height)
                     let gloss_scale = lerp(0.55, 1.0, op_norm);
@@ -421,12 +496,30 @@ impl GlassRenderer {
                         );
                         self.d2d_ctx.DrawRoundedRectangle(
                             &brr,
-                            self.brush(rgb_a(c1, 0.24 * ba)),
-                            1.0,
+                            self.brush(rgb_a(c1, (0.24 + 0.20 * bass_r) * ba)),
+                            1.0 + 0.3 * bass_r,
                             None,
                         );
+                        // Tiny live audio-recording indicator dot with expanding ping ring inside top-right of bubble
+                        if rx_live {
+                            let lx = bubble.right() - 10.0;
+                            let ly = bubble.y + 8.0;
+                            if beat_r > 0.24 {
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(lx, ly), radiusX: 2.8 + 2.4 * beat_r, radiusY: 2.8 + 2.4 * beat_r },
+                                    self.brush(rgb_a(c1, (beat_r - 0.18).clamp(0.0, 0.55) * ba)),
+                                    0.85,
+                                    None,
+                                );
+                            }
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(lx, ly), radiusX: 1.7, radiusY: 1.7 },
+                                self.brush(rgb_a(c1, (0.72 + 0.26 * beat_r).min(0.99) * ba)),
+                            );
+                        }
                         // Iconic WhatsApp blue double checkmarks (✓✓) next to total timestamp
-                        let chk_br = self.brush(rgb_a(c2, 0.95 * ba));
+                        let chk_br = self.brush(rgb_a(c2, (0.95) * ba));
+                        let chk_w = 1.25 + 0.35 * beat_r;
                         let bx = card_ox + f.card_w - 92.0;
                         let by = f.dock_y - 12.0;
                         // First check
@@ -434,14 +527,14 @@ impl GlassRenderer {
                             pt(bx, by),
                             pt(bx + 2.4, by + 2.6),
                             chk_br,
-                            1.25,
+                            chk_w,
                             Some(&self.round_stroke),
                         );
                         self.d2d_ctx.DrawLine(
                             pt(bx + 2.4, by + 2.6),
                             pt(bx + 6.8, by - 2.6),
                             chk_br,
-                            1.25,
+                            chk_w,
                             Some(&self.round_stroke),
                         );
                         // Second check (shifted +4.2px)
@@ -449,14 +542,14 @@ impl GlassRenderer {
                             pt(bx + 4.2, by),
                             pt(bx + 6.6, by + 2.6),
                             chk_br,
-                            1.25,
+                            chk_w,
                             Some(&self.round_stroke),
                         );
                         self.d2d_ctx.DrawLine(
                             pt(bx + 6.6, by + 2.6),
                             pt(bx + 11.0, by - 2.6),
                             chk_br,
-                            1.25,
+                            chk_w,
                             Some(&self.round_stroke),
                         );
                     }
@@ -503,13 +596,23 @@ impl GlassRenderer {
                     // Iconic YouTube Music Red Play-Disc watermark on right background (anchored to Card height)
                     let dcx = gx + gw - 28.0;
                     let dcy = card_gh * 0.56;
+                    if rx_live && beat_r > 0.28 {
+                        let rr_w = 22.0 + 12.0 * beat_r;
+                        self.d2d_ctx.DrawEllipse(
+                            &D2D1_ELLIPSE { point: pt(dcx, dcy), radiusX: rr_w, radiusY: rr_w },
+                            self.brush(rgb_a(c1, (beat_r - 0.22).clamp(0.0, 0.42))),
+                            1.1,
+                            None,
+                        );
+                    }
+                    let disc_r = 22.0 + 3.2 * beat_r;
                     self.d2d_ctx.FillEllipse(
-                        &D2D1_ELLIPSE { point: pt(dcx, dcy), radiusX: 22.0, radiusY: 22.0 },
-                        self.brush(rgb_a(c1, 0.11)),
+                        &D2D1_ELLIPSE { point: pt(dcx, dcy), radiusX: disc_r, radiusY: disc_r },
+                        self.brush(rgb_a(c1, (0.11 + 0.08 * bass_r).min(0.24))),
                     );
                     self.d2d_ctx.DrawEllipse(
-                        &D2D1_ELLIPSE { point: pt(dcx, dcy), radiusX: 14.0, radiusY: 14.0 },
-                        self.brush(rgba(1.0, 1.0, 1.0, 0.12)),
+                        &D2D1_ELLIPSE { point: pt(dcx, dcy), radiusX: 14.0 + 1.6 * beat_r, radiusY: 14.0 + 1.6 * beat_r },
+                        self.brush(rgba(1.0, 1.0, 1.0, (0.12 + 0.14 * treb_r).min(0.32))),
                         1.0,
                         None,
                     );
@@ -518,12 +621,12 @@ impl GlassRenderer {
                         pt(dcx - 3.5, dcy - 5.2),
                         pt(dcx + 5.8, dcy),
                         pt(dcx - 3.5, dcy + 5.2),
-                        self.brush(rgba(1.0, 1.0, 1.0, 0.16)),
+                        self.brush(rgba(1.0, 1.0, 1.0, (0.16 + 0.18 * treb_r).min(0.42))),
                     );
                     // Crisp 2.0px YouTube Red top hairline bar
                     self.d2d_ctx.FillRectangle(
                         &d2d_rect(RectF::new(gx + 14.0, 1.0, (gw - 28.0).max(12.0), 2.0)),
-                        self.brush(rgb_a(c1, 0.88)),
+                        self.brush(rgb_a(c1, (0.88 + 0.11 * bass_r).min(0.99))),
                     );
                     // Dark charcoal bottom player bar + Now Playing Row 1 capsule when expanded
                     if ui.expand_t > 0.20 {
@@ -583,7 +686,7 @@ impl GlassRenderer {
                         &d2d_rect(RectF::new(gx, 0.0, 7.5, gh)),
                         self.brush(rgba(0.118, 0.122, 0.133, (0.85 * panel_op).min(0.96))),
                     );
-                    let ind_h = (gh * 0.50).clamp(12.0, 34.0);
+                    let ind_h = ((gh * 0.50) * (1.0 + 0.10 * bass_r)).clamp(12.0, (gh - 10.0).max(14.0));
                     let ind_y = (gh - ind_h) * 0.5;
                     let ind_rr = rounded_rect(RectF::new(gx + 1.5, ind_y, 3.5, ind_h), 1.75);
                     self.d2d_ctx
@@ -606,14 +709,27 @@ impl GlassRenderer {
                         // Bold Discord Online-Green (#23A55A) vertical embed bar on left inner edge
                         self.d2d_ctx.FillRoundedRectangle(
                             &rounded_rect(RectF::new(plaque.x + 1.0, plaque.y + 3.0, 3.0, plaque.h - 6.0), 1.5),
-                            self.brush(rgb_a(c2, 0.96 * ba)),
+                            self.brush(rgb_a(c2, (0.88 + 0.12 * beat_r).min(0.99) * ba)),
                         );
-                        // 3 subtle green voice-activity dots top-right
-                        let vbr = self.brush(rgb_a(c2, 0.86 * ba));
-                        for i in 0..3 {
+                        // 3 green voice-activity dots top-right (independent FFT speaking animation when Reactivo is ON)
+                        for i in 0..3usize {
+                            let lvl = if rx_live {
+                                ui.reactive_fx(ui.spec_bands[[1, 4, 6][i]])
+                            } else {
+                                0.0
+                            };
+                            let dx = plaque.right() - 16.0 + i as f32 * 4.5;
+                            let dy = plaque.y + 7.5;
+                            if rx_live && lvl > 0.25 {
+                                self.d2d_ctx.FillEllipse(
+                                    &D2D1_ELLIPSE { point: pt(dx, dy), radiusX: 2.5 + lvl, radiusY: 2.5 + lvl },
+                                    self.brush(rgb_a(c2, (0.28 * lvl).min(0.36) * ba)),
+                                );
+                            }
+                            let dr = 1.4 + 0.55 * lvl;
                             self.d2d_ctx.FillEllipse(
-                                &D2D1_ELLIPSE { point: pt(plaque.right() - 16.0 + i as f32 * 4.5, plaque.y + 7.5), radiusX: 1.4, radiusY: 1.4 },
-                                vbr,
+                                &D2D1_ELLIPSE { point: pt(dx, dy), radiusX: dr, radiusY: dr },
+                                self.brush(rgb_a(c2, (0.76 + 0.23 * lvl).min(0.99) * ba)),
                             );
                         }
 

@@ -4,6 +4,7 @@ mod loopback;
 use fft::NUM_BANDS;
 use loopback::LoopbackAnalyzer;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -174,6 +175,7 @@ pub struct SpotifyAudioController {
 }
 
 struct SpotifySession {
+    pid: u32,
     vol: ISimpleAudioVolume,
     meter: Option<IAudioMeterInformation>,
     priority: u8,
@@ -201,6 +203,7 @@ impl SpotifyAudioController {
 
             let mut last_state: Option<AudioState> = None;
             let mut cached_sessions: Vec<SpotifySession> = Vec::new();
+            let mut pid_prio_cache: HashMap<u32, Option<u8>> = HashMap::new();
             let mut last_scan: Option<Instant> = None;
             let mut last_vol_check: Option<Instant> = None;
             let mut loopback: Option<LoopbackAnalyzer> = None;
@@ -239,7 +242,7 @@ impl SpotifyAudioController {
                         }
                         if !pending.is_empty() {
                             got_vol_cmd = true;
-                            cached_sessions = find_spotify_sessions();
+                            cached_sessions = find_spotify_sessions(&mut pid_prio_cache);
                             last_scan = Some(Instant::now());
                             for c in pending {
                                 apply_audio_command(&cached_sessions, c);
@@ -256,23 +259,27 @@ impl SpotifyAudioController {
                         || last_scan
                             .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(3000)));
                 if should_rescan {
-                    cached_sessions = find_spotify_sessions();
+                    cached_sessions = find_spotify_sessions(&mut pid_prio_cache);
                     last_scan = Some(now);
+                }
+
+                // Live per-process spectrum analysis ONLY when Reactive is enabled AND music is playing
+                if spec_worker.is_active_capture() {
+                    let target_pid = cached_sessions.first().map(|s| s.pid);
                     if let Some(lb) = loopback.as_ref() {
-                        if !lb.device_matches_default() {
+                        if Some(lb.target_pid()) != target_pid {
                             loopback = None;
                         }
                     }
-                }
 
-                // Live spectrum analysis ONLY when Reactive is enabled AND music is playing
-                if spec_worker.is_active_capture() {
                     if loopback.is_none()
                         && last_loopback_retry
                             .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(1500))
                     {
-                        last_loopback_retry = Some(now);
-                        loopback = LoopbackAnalyzer::try_open();
+                        if let Some(pid) = target_pid {
+                            last_loopback_retry = Some(now);
+                            loopback = LoopbackAnalyzer::try_open(pid);
+                        }
                     }
 
                     let mut published = false;
@@ -361,8 +368,9 @@ impl SpotifyAudioController {
     }
 }
 
-fn find_spotify_sessions() -> Vec<SpotifySession> {
+fn find_spotify_sessions(pid_cache: &mut HashMap<u32, Option<u8>>) -> Vec<SpotifySession> {
     let mut results = Vec::new();
+    let mut seen_pids: Vec<u32> = Vec::new();
     unsafe {
         let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
@@ -395,7 +403,11 @@ fn find_spotify_sessions() -> Vec<SpotifySession> {
             if pid == 0 {
                 continue;
             }
-            let Some(base_prio) = music_process_priority(pid) else {
+            seen_pids.push(pid);
+            let Some(base_prio) = *pid_cache
+                .entry(pid)
+                .or_insert_with(|| music_process_priority(pid))
+            else {
                 continue;
             };
             let active = ctrl
@@ -410,6 +422,7 @@ fn find_spotify_sessions() -> Vec<SpotifySession> {
             if let Ok(vol) = ctrl.cast::<ISimpleAudioVolume>() {
                 let meter = ctrl.cast::<IAudioMeterInformation>().ok();
                 results.push(SpotifySession {
+                    pid,
                     vol,
                     meter,
                     priority,
@@ -417,6 +430,8 @@ fn find_spotify_sessions() -> Vec<SpotifySession> {
             }
         }
     }
+    // Prune closed process PIDs so cache never grows or collides with recycled PIDs
+    pid_cache.retain(|pid, _| seen_pids.contains(pid));
     results.sort_by_key(|a| std::cmp::Reverse(a.priority));
     results
 }

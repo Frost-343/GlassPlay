@@ -544,23 +544,28 @@ impl GlassRenderer {
                 let c2 = ui.effective_palette().1;
                 if is_play {
                     (
-                        rgb_a(accent, lerp(0.90, 1.0, hover_amt)),
-                        rgb_a(c2, lerp(0.88, 1.0, hover_amt)),
-                        rgba(1.0, 0.97, 0.94, 0.99),
-                        1.7,
+                        rgba(
+                            accent.r * 0.52 + 0.06,
+                            accent.g * 0.20 + 0.015,
+                            accent.b * 0.24 + 0.02,
+                            lerp(0.94, 1.0, hover_amt),
+                        ),
+                        rgb_a(c2, lerp(0.90, 1.0, hover_amt)),
+                        rgba(0.97, 0.95, 0.91, 0.99),
+                        1.75,
                     )
                 } else {
                     let bg = if active {
-                        rgb_a(accent, lerp(0.34, 0.50, hover_amt))
+                        rgb_a(accent, lerp(0.36, 0.52, hover_amt))
                     } else {
-                        rgba(0.11, 0.04, 0.05, lerp(surface_alpha(0.86, op), surface_alpha(0.97, op), hover_amt))
+                        rgba(0.10, 0.055, 0.065, lerp(surface_alpha(0.88, op), surface_alpha(0.98, op), hover_amt))
                     };
                     let bd = if active {
-                        rgb_a(c2, lerp(0.88, 1.0, hover_amt))
+                        rgb_a(c2, lerp(0.90, 1.0, hover_amt))
                     } else {
-                        rgb_a(accent, lerp(0.54, 0.94, hover_amt))
+                        rgba(0.68, 0.70, 0.75, lerp(0.42, 0.86, hover_amt))
                     };
-                    (bg, bd, rgba_arr(pal.text_main), 1.15)
+                    (bg, bd, rgba_arr(pal.text_main), 1.1)
                 }
             }
             _ => {
@@ -965,31 +970,47 @@ impl GlassRenderer {
                 ButtonStyle::DevilTrigger => {
                     let c2 = ui.effective_palette().1;
                     if is_play {
-                        // Molten Devil Trigger Crimson Core medallion with magma outer bevel & twin Rebellion rib notches
+                        // Sculpted DSD Core Medallion: obsidian-crimson body + molten outer rim + silver inner ring + 4 cardinal rib notches
                         let rad = rect.w * 0.5 * scale;
                         self.d2d_ctx.FillEllipse(
-                            &D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad + 3.0, radiusY: rad + 3.0 },
-                            self.brush(rgb_a(c2, lerp(0.18, 0.36, hover_amt))),
+                            &D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad + 3.2, radiusY: rad + 3.2 },
+                            self.brush(rgb_a(c2, lerp(0.16, 0.34, hover_amt))),
                         );
                         let ell = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad, radiusY: rad };
                         self.d2d_ctx.FillEllipse(&ell, self.brush(bg));
                         self.d2d_ctx.DrawEllipse(&ell, self.brush(bd), stroke_w, None);
+                        // Brushed silver inner ring
                         let inner_e = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: (rad - 3.0).max(2.0), radiusY: (rad - 3.0).max(2.0) };
-                        self.d2d_ctx.DrawEllipse(&inner_e, self.brush(rgba(1.0, 0.88, 0.72, 0.44)), 0.85, None);
+                        self.d2d_ctx.DrawEllipse(&inner_e, self.brush(rgba(0.82, 0.84, 0.88, 0.62)), 0.9, None);
+                        // 4 cardinal demonic rib notches (N/S/E/W)
+                        let rib_br = self.brush(rgb_a(accent, 0.98));
+                        self.fill_triangle(&self.d2d_ctx, pt(cx, cy - rad - 1.2), pt(cx + 2.2, cy - rad + 2.2), pt(cx - 2.2, cy - rad + 2.2), rib_br);
+                        self.fill_triangle(&self.d2d_ctx, pt(cx, cy + rad + 1.2), pt(cx + 2.2, cy + rad - 2.2), pt(cx - 2.2, cy + rad - 2.2), rib_br);
+                        self.fill_triangle(&self.d2d_ctx, pt(cx - rad - 1.2, cy), pt(cx - rad + 2.2, cy - 2.2), pt(cx - rad + 2.2, cy + 2.2), rib_br);
+                        self.fill_triangle(&self.d2d_ctx, pt(cx + rad + 1.2, cy), pt(cx + rad - 2.2, cy - 2.2), pt(cx + rad - 2.2, cy + 2.2), rib_br);
                     } else {
+                        // Refined Ebony & Ivory gunmetal bevelled key
                         let hw = rect.w * 0.5 * scale;
                         let hh = rect.h * 0.5 * scale;
                         let r = RectF::new(cx - hw, cy - hh, hw * 2.0, hh * 2.0);
                         let rr = rounded_rect(r, 5.5);
                         self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(bg));
                         self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(bd), stroke_w, None);
-                        // Ebony/Ivory crisp bottom metallic trim
+                        // Brushed silver top hairline
+                        self.d2d_ctx.DrawLine(
+                            pt(r.x + 5.0, r.y + 1.2),
+                            pt(r.right() - 5.0, r.y + 1.2),
+                            self.brush(rgba(0.92, 0.93, 0.96, 0.42)),
+                            0.85,
+                            None,
+                        );
+                        // Crimson/magma lower indicator bar
                         self.d2d_ctx.FillRectangle(
-                            &d2d_rect(RectF::new(cx - 4.5, r.bottom() - 3.0, 9.0, 1.5)),
+                            &d2d_rect(RectF::new(cx - 5.0, r.bottom() - 3.0, 10.0, 1.6)),
                             self.brush(if active || hover_amt > 0.35 {
-                                rgb_a(c2, 0.96)
+                                rgb_a(c2, 0.98)
                             } else {
-                                rgba(0.92, 0.90, 0.88, 0.65)
+                                rgb_a(accent, 0.86)
                             }),
                         );
                     }

@@ -10,6 +10,7 @@ cbuffer GlassCB : register(b0) {
     float4 tint_c1;        // (c1.r, c1.g, c1.b, tint_scale)
     float4 tint_c2;        // (c2.r, c2.g, c2.b, glass_level: -1=FrostedOnly, 0=Bajo, 1=Medio, 2=Alto)
     float4 audio_fx;       // (bass, beat, treble, reactive_intensity)
+    float4 base_tint;      // (base_rgb.r, base_rgb.g, base_rgb.b, themed_body_t: <0=Aurora default)
 };
 
 struct VSOut {
@@ -180,21 +181,36 @@ float4 ps_main(VSOut i) : SV_TARGET {
     float ts  = tint_c1.a;
     float rx_caustic = min((rx_bass * 0.13 + rx_beat * 0.26 + rx_treb * 0.09) * rx_int, 0.38);
 
-    if (is_light > 0.5) {
-        // Claro: luminous optical quartz lift + white Fresnel refraction rim
+    if (base_tint.w >= 0.0) {
+        // Themed Liquid Glass (all 24 non-Aurora themes + Custom Themes):
+        // Preserve each theme's authentic base_rgb (including cover tint & editor overrides)
+        // while softening body tint along the curved bevel so Snell refraction & RGB dispersion pop.
+        float body_t = saturate(base_tint.w * (1.0 - edge_rim * 0.30));
+        if (is_light > 0.5) {
+            col = saturate(col * 1.04 + 0.03);
+            col = lerp(col, base_tint.rgb, body_t);
+            col += float3(1.0, 1.0, 1.0) * (fresnel * fresnel_scale * (0.28 + 0.24 * ndl_top + 0.20 * cursor_fx + rx_beat * 0.16 * rx_int));
+            col += lerp(c1, c2, saturate(norm_p.x * 0.5 + 0.5)) * (caustic * (0.14 * ts * fresnel_scale + rx_caustic));
+            col -= float3(0.07, 0.09, 0.14) * (fresnel * 0.12 * ndl_bot);
+        } else {
+            col *= lerp(0.88, 0.68, op_norm);
+            col = lerp(col, base_tint.rgb, body_t);
+            col += float3(0.95, 0.97, 1.0) * (fresnel * fresnel_scale * (0.18 + 0.22 * ndl_top + 0.12 * ndl_bot + 0.22 * cursor_fx + rx_beat * 0.20 * rx_int));
+            col += lerp(c1, c2, saturate(norm_p.x * 0.5 + 0.5)) * (caustic * (0.15 * ts * fresnel_scale + rx_caustic));
+        }
+    } else if (is_light > 0.5) {
+        // Claro: luminous optical quartz lift + cover-tinted base_rgb + white Fresnel refraction rim
         col = saturate(col * 1.05 + 0.045);
-        float3 pearl = float3(0.965, 0.980, 1.000);
         float body_t = lerp(0.22, 0.72, op_norm);
-        col = lerp(col, pearl, body_t);
+        col = lerp(col, base_tint.rgb, body_t);
         col += float3(1.0, 1.0, 1.0) * (fresnel * fresnel_scale * (0.34 + 0.26 * ndl_top + 0.22 * cursor_fx + rx_beat * 0.18 * rx_int));
         col += lerp(c1, c2, saturate(norm_p.x * 0.5 + 0.5)) * (caustic * (0.14 * ts * fresnel_scale + rx_caustic));
         col -= float3(0.08, 0.11, 0.16) * (fresnel * 0.14 * ndl_bot);
     } else {
-        // Oscuro: smoked obsidian crystal + crisp dual-corner specular meniscus & caustic
+        // Oscuro: smoked obsidian crystal (tinted with cover base_rgb when Tinte != OFF) + meniscus & caustic
         col *= lerp(0.84, 0.62, op_norm);
-        float3 obs = float3(0.045, 0.052, 0.075);
         float body_t = lerp(0.14, 0.66, op_norm);
-        col = lerp(col, obs, body_t);
+        col = lerp(col, base_tint.rgb, body_t);
         col += float3(0.94, 0.97, 1.0) * (fresnel * fresnel_scale * (0.20 + 0.24 * ndl_top + 0.14 * ndl_bot + 0.24 * cursor_fx + rx_beat * 0.22 * rx_int));
         col += lerp(c1, c2, saturate(norm_p.x * 0.5 + 0.5)) * (caustic * (0.16 * ts * fresnel_scale + rx_caustic));
     }

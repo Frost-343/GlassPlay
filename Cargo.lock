@@ -361,12 +361,13 @@ dependencies = [
 
 [[package]]
 name = "glassplay"
-version = "2.16.5"
+version = "2.18.11"
 dependencies = [
  "serde",
  "serde_json",
  "tray-icon",
  "windows",
+ "windows-core",
  "winresource",
 ]
 

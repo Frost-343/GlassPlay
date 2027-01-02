@@ -7,6 +7,42 @@ use std::f32::consts::PI;
 use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ELLIPSE};
 
 impl GlassRenderer {
+    /// Returns `(left_shift, title_right_pad, artist_right_pad)` inside the Card Row 1 plaque
+    /// so song titles/artists never overlap theme badges (Dante `SSS`, Vergil Concentration, Vocaloid emblems).
+    pub(super) fn card_text_insets(design: &crate::theme::ThemeDesign) -> (f32, f32, f32) {
+        use crate::theme::{ArtStyle, BgStyle};
+        let left_shift = match design.art {
+            ArtStyle::TwinRibbon => 5.0,
+            ArtStyle::TwinDrills => 10.5,
+            _ if matches!(design.bg, BgStyle::YamatoRift | BgStyle::RebellionHell) => 2.5,
+            _ => 0.0,
+        };
+        let (title_r_pad, artist_r_pad) = match design.bg {
+            BgStyle::RebellionHell => (48.0, 10.0),
+            BgStyle::YamatoRift => (56.0, 8.0),
+            BgStyle::VocaloidStage => (28.0, 28.0),
+            BgStyle::ChimeraStage => (36.0, 26.0),
+            BgStyle::NeruPhone => (22.0, 28.0),
+            BgStyle::MythicCrest => (40.0, 0.0),
+            BgStyle::ZzzStreet => (26.0, 0.0),
+            BgStyle::VinylDeck
+            | BgStyle::CyberHud
+            | BgStyle::DiscordClient
+            | BgStyle::HyperOs
+            | BgStyle::YtMusic
+            | BgStyle::VintageDeck
+            | BgStyle::TacticalHud
+            | BgStyle::LifeHud
+            | BgStyle::MinecraftGui
+            | BgStyle::AstralExpress
+            | BgStyle::FrostSlab
+            | BgStyle::Bento
+            | BgStyle::Horizon => (18.0, 0.0),
+            _ => (0.0, 0.0),
+        };
+        (left_shift, title_r_pad, artist_r_pad)
+    }
+
     pub(super) fn draw_card_row1(&self, layout: &Layout, ui: &UiState) {
         let pal = ui.effective_theme_palette();
         let light = pal.is_light;
@@ -29,21 +65,17 @@ impl GlassRenderer {
             "Abre tu música y dale play"
         };
 
-        let miku_shift = match ui.active_design().art {
-            crate::theme::ArtStyle::TwinRibbon => 5.0,
-            crate::theme::ArtStyle::TwinDrills => 10.5,
-            _ => 0.0,
-        };
+        let (left_shift, title_r_pad, artist_r_pad) = Self::card_text_insets(&ui.active_design());
         let title_rect = RectF::new(
-            layout.card_title.x + miku_shift,
+            layout.card_title.x + left_shift,
             layout.card_title.y,
-            (layout.card_title.w - miku_shift).max(80.0),
+            (layout.card_title.w - left_shift - title_r_pad).max(64.0),
             layout.card_title.h,
         );
         let artist_rect = RectF::new(
-            layout.card_artist.x + miku_shift,
+            layout.card_artist.x + left_shift,
             layout.card_artist.y,
-            (layout.card_artist.w - miku_shift).max(80.0),
+            (layout.card_artist.w - left_shift - artist_r_pad).max(64.0),
             layout.card_artist.h,
         );
 
@@ -370,5 +402,40 @@ impl GlassRenderer {
             false,
         );
     }
+}
 
+#[cfg(test)]
+mod tests {
+    use super::GlassRenderer;
+    use crate::config::PillSize;
+    use crate::theme::ThemeId;
+    use crate::ui_layout::{compute_layout, UiMode, CARD_H};
+
+    #[test]
+    fn dmc5_titles_clear_sss_and_concentration_badges() {
+        for cw in [344.0f32, 320.0] {
+            let layout = compute_layout(UiMode::Card, PillSize::Normal, true, cw, CARD_H);
+            let art = layout.card_art;
+            let plaque_right = cw - 78.0;
+
+            let dante = ThemeId::Dante.design();
+            let (dl, dr, _) = GlassRenderer::card_text_insets(&dante);
+            let d_title_right = layout.card_title.x + dl + (layout.card_title.w - dl - dr).max(64.0);
+            let d_sss_left = plaque_right - 44.0;
+            assert!(
+                d_title_right + 3.0 <= d_sss_left,
+                "Dante cw={cw}: title_right={d_title_right} overlaps sss_left={d_sss_left} (art={})",
+                art.w
+            );
+
+            let vergil = ThemeId::Vergil.design();
+            let (vl, vr, _) = GlassRenderer::card_text_insets(&vergil);
+            let v_title_right = layout.card_title.x + vl + (layout.card_title.w - vl - vr).max(64.0);
+            let v_crest_left = plaque_right - 52.5;
+            assert!(
+                v_title_right + 3.0 <= v_crest_left,
+                "Vergil cw={cw}: title_right={v_title_right} overlaps v_crest_left={v_crest_left}"
+            );
+        }
+    }
 }

@@ -28,6 +28,12 @@ impl GlassRenderer {
         let (c1, c2, ts, outer_rr) = (f.c1, f.c2, f.ts, f.outer_rr);
         let (breath, op_norm, wash_op, glow_op, panel_op, tex_op) =
             (b.breath, b.op_norm, b.wash_op, b.glow_op, b.panel_op, b.tex_op);
+        let rx_int = ui.reactive_intensity();
+        let rx_live = rx_int > 0.0 && ui.media.playing;
+        let bass_r = if rx_live { ui.reactive_fx(ui.audio_bass) } else { 0.0 };
+        let beat_r = if rx_live { ui.reactive_fx(ui.audio_beat) } else { 0.0 };
+        let treb_r = if rx_live { ui.reactive_fx(ui.audio_treble) } else { 0.0 };
+        let t_now = ui.anim_epoch.elapsed().as_secs_f32();
         match design.bg {
                 BgStyle::Aurora => {
                     let rw = if f.refract_active { 0.50 } else { 1.0 };
@@ -114,8 +120,13 @@ impl GlassRenderer {
                     self.d2d_ctx.DrawLine(
                         pt(gx + (outer_rr.radiusX * 0.65).max(8.0), 1.4),
                         pt((gx + gw - (outer_rr.radiusX * 0.65).max(8.0)).max(gx + 10.0), 1.4),
-                        self.brush(rgba(1.0, 1.0, 1.0, if light { 0.62 } else { 0.22 })),
-                        0.8,
+                        self.brush(rgba(
+                            1.0,
+                            1.0,
+                            1.0,
+                            ((if light { 0.62 } else { 0.22 }) + 0.12 * treb_r).min(0.88),
+                        )),
+                        0.8 + 0.35 * treb_r,
                         None,
                     );
                     // Subtle lower caustic bounce
@@ -126,13 +137,36 @@ impl GlassRenderer {
                         },
                         D2D1_GRADIENT_STOP {
                             position: 1.0,
-                            color: rgb_a(c2, (if light { 0.11 } else { 0.14 }) * glow_op * ts),
+                            color: rgb_a(
+                                c2,
+                                ((if light { 0.11 } else { 0.14 }) + 0.10 * bass_r) * glow_op * ts,
+                            ),
                         },
                     ];
                     if let Ok(caust) =
                         self.create_linear_brush(pt(gx, gh * 0.72), pt(gx, gh), &caustic_stops)
                     {
                         self.d2d_ctx.FillRoundedRectangle(&outer_rr, &caust);
+                    }
+                    // Delicate drifting liquid-glass light bubbles on right flank when Reactivo is ON
+                    if rx_live {
+                        for bi in 0..3usize {
+                            let bf = bi as f32;
+                            let life = (t_now * (0.28 + 0.08 * bf) + bf * 0.33).fract();
+                            let bx = gx + gw * (0.76 + 0.075 * bf) + (t_now * 1.9 + bf * 2.1).sin() * 4.0;
+                            let by = card_gh * (0.94 - life * 0.86);
+                            let rad = 1.2 + 0.55 * bf + 0.7 * beat_r;
+                            let ba = ((0.14 + 0.18 * treb_r) * (life * PI).sin()).min(0.32);
+                            let bcol = if light {
+                                rgba(1.0, 1.0, 1.0, ba * 1.15)
+                            } else {
+                                rgb_a(if bi % 2 == 0 { c1 } else { c2 }, ba)
+                            };
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(bx, by), radiusX: rad, radiusY: rad },
+                                self.brush(bcol),
+                            );
+                        }
                     }
                     if ui.expand_t > 0.20 {
                         let va = smoothstep(0.20, 0.88, ui.expand_t);
@@ -154,8 +188,13 @@ impl GlassRenderer {
                         self.d2d_ctx.DrawLine(
                             pt(plaque.x + 12.0, plaque.y + 0.8),
                             pt(plaque.right() - 12.0, plaque.y + 0.8),
-                            self.brush(rgba(1.0, 1.0, 1.0, if light { 0.68 * va } else { 0.24 * va })),
-                            0.8,
+                            self.brush(rgba(
+                                1.0,
+                                1.0,
+                                1.0,
+                                ((if light { 0.68 } else { 0.24 }) + 0.18 * beat_r).min(0.92) * va,
+                            )),
+                            0.8 + 0.3 * beat_r,
                             None,
                         );
                         // Floating Liquid Glass Row 3 dock
@@ -270,23 +309,31 @@ impl GlassRenderer {
                     ];
                     for (i, dc) in dot_colors.into_iter().enumerate() {
                         let px = dcx + (i as f32 - 1.0) * 7.2;
+                        let band = if rx_live {
+                            ui.reactive_fx(ui.spec_bands[[0, 3, 6][i]])
+                        } else {
+                            0.0
+                        };
+                        let dy = -1.9 * band;
+                        let dr = 2.3 + 0.45 * band;
                         let d = D2D1_ELLIPSE {
-                            point: pt(px, dcy),
-                            radiusX: 2.3,
-                            radiusY: 2.3,
+                            point: pt(px, dcy + dy),
+                            radiusX: dr,
+                            radiusY: dr,
                         };
                         self.d2d_ctx.FillEllipse(&d, self.brush(dc));
                         let spec = D2D1_ELLIPSE {
-                            point: pt(px - 0.6, dcy - 0.6),
+                            point: pt(px - 0.6, dcy + dy - 0.6),
                             radiusX: 0.7,
                             radiusY: 0.7,
                         };
                         self.d2d_ctx.FillEllipse(&spec, self.brush(rgba(1.0, 1.0, 1.0, 0.55)));
                     }
                     // Subtle centered pastel accent bar beneath window dots
+                    let bar_w = 32.0 + 18.0 * bass_r;
                     self.d2d_ctx.FillRoundedRectangle(
-                        &rounded_rect(RectF::new(dcx - 16.0, 10.2, 32.0, 1.3), 0.65),
-                        self.brush(rgb_a(c1, 0.28)),
+                        &rounded_rect(RectF::new(dcx - bar_w * 0.5, 10.2, bar_w, 1.3), 0.65),
+                        self.brush(rgb_a(c1, (0.28 + 0.30 * beat_r).min(0.72))),
                     );
                     if ui.expand_t > 0.15 {
                         let ba = smoothstep(0.15, 0.85, ui.expand_t);
@@ -309,13 +356,14 @@ impl GlassRenderer {
                             self.brush(rgb_a(c1, 0.88 * ba)),
                         );
                         // Two tiny pastel corner pips (Mauve + Pink) top-right
+                        let pip_r = 1.5 + 0.55 * beat_r;
                         self.d2d_ctx.FillEllipse(
-                            &D2D1_ELLIPSE { point: pt(plaque.right() - 12.5, plaque.y + 8.0), radiusX: 1.5, radiusY: 1.5 },
-                            self.brush(rgb_a(c1, 0.82 * ba)),
+                            &D2D1_ELLIPSE { point: pt(plaque.right() - 12.5, plaque.y + 8.0), radiusX: pip_r, radiusY: pip_r },
+                            self.brush(rgb_a(c1, (0.82 + 0.16 * beat_r).min(0.99) * ba)),
                         );
                         self.d2d_ctx.FillEllipse(
-                            &D2D1_ELLIPSE { point: pt(plaque.right() - 7.5, plaque.y + 8.0), radiusX: 1.5, radiusY: 1.5 },
-                            self.brush(rgba(0.961, 0.761, 0.906, 0.86 * ba)),
+                            &D2D1_ELLIPSE { point: pt(plaque.right() - 7.5, plaque.y + 8.0), radiusX: pip_r, radiusY: pip_r },
+                            self.brush(rgba(0.961, 0.761, 0.906, (0.86 + 0.13 * treb_r).min(0.99) * ba)),
                         );
                         // Row 3 Cozy Pastel Bento Dock
                         let dock_r = RectF::new(card_ox + 8.0, f.dock_y, f.card_w - 16.0, f.dock_h);
@@ -391,13 +439,13 @@ impl GlassRenderer {
                     // Ghosted vinyl record grooves peeking from right edge (anchored to Card height)
                     let vcx = gx + gw + 8.0;
                     let vcy = card_gh * 0.55;
-                    let g_br = self.brush(rgba(1.0, 1.0, 1.0, 0.055 * tex_op));
+                    let g_br = self.brush(rgba(1.0, 1.0, 1.0, (0.055 + 0.075 * bass_r) * tex_op));
                     for r in [24.0f32, 34.0, 44.0, 54.0, 64.0] {
                         let ring = D2D1_ELLIPSE { point: pt(vcx, vcy), radiusX: r, radiusY: r };
                         self.d2d_ctx.DrawEllipse(&ring, g_br, 1.0, None);
                     }
                     let sheen_ang = if ui.media.playing {
-                        ui.anim_epoch.elapsed().as_secs_f32() * 0.35
+                        t_now * 0.35
                     } else {
                         -0.65
                     };
@@ -410,14 +458,15 @@ impl GlassRenderer {
                         10.0,
                         None,
                     );
-                    let lbl_ring = D2D1_ELLIPSE { point: pt(vcx, vcy), radiusX: 16.0, radiusY: 16.0 };
-                    self.d2d_ctx.DrawEllipse(&lbl_ring, self.brush(rgb_a(c1, 0.16)), 1.6, None);
+                    let lbl_r = 16.0 + 2.2 * beat_r;
+                    let lbl_ring = D2D1_ELLIPSE { point: pt(vcx, vcy), radiusX: lbl_r, radiusY: lbl_r };
+                    self.d2d_ctx.DrawEllipse(&lbl_ring, self.brush(rgb_a(c1, (0.16 + 0.24 * beat_r).min(0.48))), 1.6 + 0.5 * beat_r, None);
                     self.d2d_ctx.FillEllipse(
                         &D2D1_ELLIPSE { point: pt(vcx, vcy), radiusX: 4.0, radiusY: 4.0 },
-                        self.brush(rgb_a(c1, 0.24)),
+                        self.brush(rgb_a(c1, (0.24 + 0.24 * beat_r).min(0.58))),
                     );
                     // Crisp vertical Spotify Green active strip on left edge
-                    let sh = (gh * 0.40).max(10.0);
+                    let sh = ((gh * 0.40) * (1.0 + 0.12 * bass_r)).clamp(10.0, (gh - 12.0).max(10.0));
                     let sy = (gh - sh) * 0.5;
                     self.d2d_ctx.FillRoundedRectangle(
                         &rounded_rect(RectF::new(gx + 1.5, sy, 3.0, sh), 1.5),
@@ -443,15 +492,20 @@ impl GlassRenderer {
                             &rounded_rect(RectF::new(plaque.x + 1.2, plaque.y + 7.0, 2.4, plaque.h - 14.0), 1.2),
                             self.brush(rgb_a(c1, 0.88 * va)),
                         );
-                        // Subtle emerald 3-bar Spotify sound-wave arc lines top-right
-                        let wbr = self.brush(rgb_a(c1, 0.72 * va));
+                        // Subtle emerald 3-bar Spotify sound-wave arc lines top-right (animated with FFT when Reactivo is ON)
+                        let wbr = self.brush(rgb_a(c1, (0.72 + 0.24 * beat_r).min(0.98) * va));
                         let wx = plaque.right() - 16.0;
                         let wy = plaque.y + 8.0;
-                        for (i, len) in [10.0f32, 8.0, 6.0].into_iter().enumerate() {
+                        for (i, base_len) in [10.0f32, 8.0, 6.0].into_iter().enumerate() {
                             let yy = wy + i as f32 * 2.8;
+                            let dyn_len = if rx_live {
+                                (base_len * (0.65 + 0.65 * ui.reactive_fx(ui.spec_bands[[1, 4, 6][i]]))).clamp(4.0, 11.5)
+                            } else {
+                                base_len
+                            };
                             self.d2d_ctx.DrawLine(
                                 pt(wx, yy + 0.6),
-                                pt(wx + len, yy - 0.6),
+                                pt(wx + dyn_len, yy - 0.6),
                                 wbr,
                                 1.25,
                                 Some(&self.round_stroke),
@@ -576,11 +630,12 @@ impl GlassRenderer {
                     // Geometric Arctic ice-crystal / snowflake prism in bottom-right corner of Card
                     let scx = gx + gw - 24.0;
                     let scy = card_gh - 20.0;
-                    let sbr = self.brush(rgb_a(c1, 0.13));
-                    let hex_r = 6.5f32;
+                    let sbr = self.brush(rgb_a(c1, (0.13 + 0.24 * treb_r).min(0.42)));
+                    let sf_rot = if ui.media.playing { t_now * 0.25 } else { 0.0 };
+                    let hex_r = 6.5f32 + 1.2 * beat_r;
                     for i in 0..6 {
-                        let a = i as f32 * (PI / 3.0);
-                        let a2 = (i + 1) as f32 * (PI / 3.0);
+                        let a = sf_rot + i as f32 * (PI / 3.0);
+                        let a2 = sf_rot + (i + 1) as f32 * (PI / 3.0);
                         self.d2d_ctx.DrawLine(
                             pt(scx, scy),
                             pt(scx + a.cos() * 15.0, scy + a.sin() * 15.0),
@@ -611,9 +666,23 @@ impl GlassRenderer {
                         );
                     }
                     self.d2d_ctx.FillEllipse(
-                        &D2D1_ELLIPSE { point: pt(scx, scy), radiusX: 1.6, radiusY: 1.6 },
-                        self.brush(rgba(0.92, 0.96, 1.0, 0.52)),
+                        &D2D1_ELLIPSE { point: pt(scx, scy), radiusX: 1.6 + 0.8 * beat_r, radiusY: 1.6 + 0.8 * beat_r },
+                        self.brush(rgba(0.92, 0.96, 1.0, (0.52 + 0.36 * beat_r).min(0.92))),
                     );
+                    // Delicate falling frost snow crystals on right flank when Reactivo is ON
+                    if rx_live {
+                        for fi in 0..4usize {
+                            let ff = fi as f32;
+                            let life = (t_now * (0.24 + 0.06 * ff) + ff * 0.27).fract();
+                            let fx = gx + gw * (0.68 + 0.08 * ff) + (t_now * 1.4 + ff * 1.7).sin() * 3.5;
+                            let fy = card_gh * (0.08 + life * 0.84);
+                            let fr = 0.85 + 0.55 * treb_r;
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(fx, fy), radiusX: fr, radiusY: fr },
+                                self.brush(rgba(0.92, 0.97, 1.0, ((0.20 + 0.28 * treb_r) * (life * PI).sin()).min(0.48))),
+                            );
+                        }
+                    }
                     // Architectural inner frost frame + corner-radius-safe corner notch ticks
                     let ins = 5.0f32;
                     let ifr = RectF::new(gx + ins, ins, (gw - ins * 2.0).max(8.0), (gh - ins * 2.0).max(8.0));
@@ -664,8 +733,8 @@ impl GlassRenderer {
                         // Tiny ice diamond badge top-right of Row 1 slab
                         let ix = plaque.right() - 8.0;
                         let iy = plaque.y + 8.0;
-                        let idr = 2.6f32;
-                        let ibr = self.brush(rgb_a(c1, 0.82 * va));
+                        let idr = 2.6f32 + 0.8 * beat_r;
+                        let ibr = self.brush(rgb_a(c1, (0.82 + 0.16 * treb_r).min(0.99) * va));
                         self.fill_triangle(&self.d2d_ctx, pt(ix, iy - idr), pt(ix + idr, iy), pt(ix, iy + idr), ibr);
                         self.fill_triangle(&self.d2d_ctx, pt(ix, iy - idr), pt(ix, iy + idr), pt(ix - idr, iy), ibr);
                         // Frosted Row 3 console tray
@@ -713,9 +782,10 @@ impl GlassRenderer {
                         }
                     }
                     // Precision top-center monochrome laser telemetry indicator
+                    let laser_w = 28.0 + 28.0 * bass_r;
                     self.d2d_ctx.FillRoundedRectangle(
-                        &rounded_rect(RectF::new(gx + gw * 0.5 - 14.0, 2.2, 28.0, 1.2), 0.6),
-                        self.brush(rgba(1.0, 1.0, 1.0, 0.28)),
+                        &rounded_rect(RectF::new(gx + gw * 0.5 - laser_w * 0.5, 2.2, laser_w, 1.2), 0.6),
+                        self.brush(rgba(1.0, 1.0, 1.0, (0.28 + 0.36 * beat_r).min(0.72))),
                     );
                     // Precision monochrome hairline frame + corner-radius-safe registration crosshairs (+)
                     let ins = 5.0f32;
@@ -728,8 +798,12 @@ impl GlassRenderer {
                         None,
                     );
                     let r_off = (ifr_r * 0.42).max(2.5);
-                    let cbr = self.brush(if tint_on { rgb_a(c1, 0.45) } else { rgba(1.0, 1.0, 1.0, 0.36) });
-                    let cl = 3.2f32;
+                    let cbr = self.brush(if tint_on {
+                        rgb_a(c1, (0.45 + 0.32 * beat_r).min(0.84))
+                    } else {
+                        rgba(1.0, 1.0, 1.0, (0.36 + 0.32 * beat_r).min(0.76))
+                    });
+                    let cl = 3.2f32 + 1.8 * beat_r;
                     for (px, py) in [
                         (ifr.x + r_off, ifr.y + r_off),
                         (ifr.right() - r_off, ifr.y + r_off),
@@ -764,6 +838,15 @@ impl GlassRenderer {
                         ] {
                             self.d2d_ctx.DrawLine(pt(px, py), pt(px + sx * tl, py), tbr, 1.0, None);
                             self.d2d_ctx.DrawLine(pt(px, py), pt(px, py + sy * tl), tbr, 1.0, None);
+                        }
+                        if rx_live && beat_r > 0.35 {
+                            let ping_r = 2.6 + 3.2 * beat_r;
+                            self.d2d_ctx.DrawEllipse(
+                                &D2D1_ELLIPSE { point: pt(plaque.right() - 7.0, plaque.y + 7.0), radiusX: ping_r, radiusY: ping_r },
+                                self.brush(rgba(1.0, 1.0, 1.0, (beat_r - 0.28).clamp(0.0, 0.58) * va)),
+                                0.8,
+                                None,
+                            );
                         }
                         self.d2d_ctx.FillEllipse(
                             &D2D1_ELLIPSE { point: pt(plaque.right() - 7.0, plaque.y + 7.0), radiusX: 1.6, radiusY: 1.6 },

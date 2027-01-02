@@ -3,6 +3,7 @@ mod background;
 mod card;
 mod controls;
 mod liquid_glass;
+mod mag_capture;
 mod pill;
 mod primitives;
 mod progress;
@@ -49,8 +50,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    IDXGIAdapter, IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISurface, IDXGISwapChain1,
-    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
+    IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT,
+    DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
     DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 use windows::Win32::Graphics::Imaging::{
@@ -94,7 +95,6 @@ pub struct GlassRenderer {
     hwnd: HWND,
     d3d_device: ID3D11Device,
     d3d_ctx: ID3D11DeviceContext,
-    dxgi_adapter: IDXGIAdapter,
     d2d_factory: ID2D1Factory1,
     d2d_ctx: ID2D1DeviceContext,
     swap_chain: IDXGISwapChain1,
@@ -130,6 +130,7 @@ pub struct GlassRenderer {
     art_bitmap: Option<ID2D1Bitmap>,
     art_brush: Option<ID2D1BitmapBrush>,
     art_size: (f32, f32),
+    art_cover_palette: Option<CoverPalette>,
     pill_layouts: [Layout; 4],
     card_layout: Layout,
     cached_pill_controls: bool,
@@ -321,7 +322,6 @@ impl GlassRenderer {
                 hwnd,
                 d3d_device,
                 d3d_ctx,
-                dxgi_adapter,
                 d2d_factory,
                 d2d_ctx,
                 swap_chain,
@@ -353,6 +353,7 @@ impl GlassRenderer {
                 art_bitmap: None,
                 art_brush: None,
                 art_size: (1.0, 1.0),
+                art_cover_palette: None,
                 pill_layouts: [
                     compute_layout(UiMode::Pill, PillSize::Nano, true, CARD_W, CARD_H),
                     compute_layout(UiMode::Pill, PillSize::Mini, true, CARD_W, CARD_H),
@@ -445,6 +446,11 @@ impl GlassRenderer {
         self.art_bitmap.is_some()
     }
 
+    #[inline]
+    pub fn cached_cover_palette(&self) -> Option<CoverPalette> {
+        self.art_cover_palette
+    }
+
     /// Decode artwork via WIC when `track_key` or delayed artwork bytes change; returns extracted perceptual palette.
     pub fn update_artwork(
         &mut self,
@@ -453,25 +459,27 @@ impl GlassRenderer {
     ) -> Option<CoverPalette> {
         let arc_ptr = bytes.map(|a| (a.as_ptr() as usize, a.len()));
         if track_key == self.art_track_key {
-            // O(1) fast-path: identical Arc allocation (skips hashing 100-500 KB JPEG every 500ms!)
-            if arc_ptr.is_some() && arc_ptr == self.art_arc_ptr {
+            // O(1) fast-path: identical Arc allocation (skips hashing 100-500 KB PNG/JPEG)
+            if arc_ptr.is_some() && arc_ptr == self.art_arc_ptr && self.art_bitmap.is_some() {
                 return None;
             }
-            if arc_ptr.is_none() && self.art_bitmap.is_some() {
+            if arc_ptr.is_none() && self.art_bitmap.is_none() {
                 return None;
             }
         }
         let sig = bytes.map(|b| bytes_sig(b));
-        if track_key == self.art_track_key && sig == self.art_bytes_sig {
+        if track_key == self.art_track_key && sig == self.art_bytes_sig && self.art_bitmap.is_some()
+        {
             self.art_arc_ptr = arc_ptr;
             return None;
         }
         self.art_track_key = track_key.to_string();
-        self.art_arc_ptr = arc_ptr;
-        self.art_bytes_sig = sig;
+        self.art_arc_ptr = None;
+        self.art_bytes_sig = None;
         self.art_bitmap = None;
         self.art_brush = None;
         self.art_size = (1.0, 1.0);
+        self.art_cover_palette = None;
 
         let raw: &[u8] = bytes?;
         if raw.is_empty() {
@@ -501,7 +509,7 @@ impl GlassRenderer {
             let mut w = 0u32;
             let mut h = 0u32;
             converter.GetSize(&mut w, &mut h).ok()?;
-            if w == 0 || h == 0 || w > 4096 || h > 4096 {
+            if w == 0 || h == 0 || w > 8192 || h > 8192 {
                 return None;
             }
 
@@ -557,9 +565,13 @@ impl GlassRenderer {
             self.art_brush =
                 ID2D1RenderTarget::CreateBitmapBrush(&self.d2d_ctx, &bmp, Some(&bb_props), None)
                     .ok();
+            self.art_arc_ptr = arc_ptr;
+            self.art_bytes_sig = sig;
             self.art_size = (out_w as f32, out_h as f32);
             self.art_bitmap = Some(bmp);
-            Some(extract_cover_palette_from_bgra(&pixels, out_w, out_h))
+            let extracted = extract_cover_palette_from_bgra(&pixels, out_w, out_h);
+            self.art_cover_palette = Some(extracted);
+            Some(extracted)
         }
     }
 
@@ -654,7 +666,6 @@ impl GlassRenderer {
 
     pub fn release_backdrop_capture(&mut self) {
         if let Some(lg) = self.liquid_glass.as_mut() {
-            lg.sync_affinity(self.hwnd, false);
             if lg.release_capture() {
                 self.trim_gpu_memory();
             }
@@ -746,7 +757,9 @@ impl GlassRenderer {
                 );
                 self.cached_title_w = w;
             }
-            self.cached_title_w > self.card_layout.card_title.w + 4.0
+            let (left_shift, title_r_pad, _) = Self::card_text_insets(&ui.active_design());
+            let avail_w = (self.card_layout.card_title.w - left_shift - title_r_pad).max(64.0);
+            self.cached_title_w > avail_w + 4.0
         } else {
             false
         };
@@ -784,26 +797,29 @@ impl GlassRenderer {
         };
         ui.marquee_needed = card_marquee || pill_marquee;
 
-        // 0. Real-Time GPU Backdrop Pass:
-        //    - Aurora (Oscuro & Claro) when Cristal FX != OFF: full optical Liquid Glass refraction
-        //    - Any theme when Blur fondo == ON (including Cristal FX == OFF): pure frosted blur with
-        //      smooth anti-aliased full rounded corners (never Windows DWM's 8px square corners)
-        let is_aurora_refract =
-            design.bg == BgStyle::Aurora && ui.cfg.glass_level != GlassLevel::Off;
-        let is_frosted_blur = !is_aurora_refract && ui.cfg.backdrop_blur;
-        let want_gpu_backdrop = is_aurora_refract || is_frosted_blur;
+        // 0. Real-Time GPU Optical Backdrop Pass (Magnification.dll MagSetWindowFilterList):
+        //    - Any theme (all 26 + custom) when Cristal FX != OFF: full optical Liquid Glass refraction
+        //      tinted with each theme's authentic base_rgb (exact Aurora tuning for Oscuro/Claro)
+        //    - Any theme when Cristal FX == OFF and Blur fondo == ON: smooth anti-aliased frosted blur
+        //    - Never applies WDA_EXCLUDEFROMCAPTURE to GlassPlayNative, keeping it 100% visible in screen shares.
+        let is_refract = ui.cfg.glass_level != GlassLevel::Off;
+        let is_frosted_blur = !is_refract && ui.cfg.backdrop_blur;
+        let want_gpu_backdrop = is_refract || is_frosted_blur;
         if want_gpu_backdrop && !self.liquid_glass_attempted {
             self.liquid_glass_attempted = true;
             self.liquid_glass = liquid_glass::LiquidGlassEngine::new(&self.d3d_device).ok();
-            // Immediately trim transient GPU driver shader-compilation pages
             self.trim_gpu_memory();
             crate::win_glass::trim_working_set();
         }
         let mut released_capture = false;
         let gpu_backdrop_drawn = if let Some(lg) = self.liquid_glass.as_mut() {
-            lg.sync_affinity(self.hwnd, want_gpu_backdrop);
             if want_gpu_backdrop {
                 if let Some(rtv) = self.target_rtv.as_ref() {
+                    let themed_body_t = if design.bg == BgStyle::Aurora {
+                        -1.0
+                    } else {
+                        liquid_glass::themed_refract_alpha(op, &pal)
+                    };
                     let lg_params = liquid_glass::LiquidGlassParams {
                         glass,
                         corner_r,
@@ -822,6 +838,8 @@ impl GlassRenderer {
                         glint_alpha: ui.glint_alpha,
                         c1,
                         c2,
+                        base_rgb: pal.base_rgb,
+                        themed_body_t,
                         tint_scale: ts,
                         glass_level: ui.cfg.glass_level,
                         frosted_only: is_frosted_blur,
@@ -830,14 +848,7 @@ impl GlassRenderer {
                         audio_treble: ui.audio_treble,
                         reactive_intensity: ui.reactive_intensity(),
                     };
-                    lg.render_backdrop(
-                        self.hwnd,
-                        &self.d3d_device,
-                        &self.d3d_ctx,
-                        &self.dxgi_adapter,
-                        rtv,
-                        &lg_params,
-                    )
+                    lg.render_backdrop(self.hwnd, &self.d3d_device, &self.d3d_ctx, rtv, &lg_params)
                 } else {
                     false
                 }
@@ -852,7 +863,7 @@ impl GlassRenderer {
             self.trim_gpu_memory();
             crate::win_glass::trim_working_set();
         }
-        let refract_active = gpu_backdrop_drawn && is_aurora_refract;
+        let refract_active = gpu_backdrop_drawn && is_refract;
 
         unsafe {
             self.d2d_ctx.BeginDraw();

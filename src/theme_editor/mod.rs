@@ -8,7 +8,12 @@
 //! - Compact "Mis Mezclas" visual cards + single seamless borderless dark `EDIT` control for naming mixes
 //! - Zero RAM retained when closed (`DestroyWindow` drops the D2D render target + working-set trim).
 
+mod layout;
+mod panels;
+mod preview;
 mod render;
+
+pub(crate) use layout::*;
 
 use crate::app::{Mailbox, WM_APP_EDITOR};
 use crate::theme::{CustomTheme, ThemeId};
@@ -33,7 +38,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetSystemMetrics, GetWindowTextLengthW,
@@ -41,14 +46,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetCursor, SetForegroundWindow, SetWindowTextW, ShowWindow, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW,
     EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, HICON, HMENU, IDC_ARROW, IDC_HAND,
     IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXSCREEN, SM_CYSCREEN, SW_RESTORE, SW_SHOW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-    WM_CTLCOLOREDIT, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    WINDOW_STYLE, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DESTROY,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
     WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SETFONT, WNDCLASSEXW, WS_CAPTION,
     WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
-
-pub(crate) const CLIENT_W: f32 = 836.0;
-pub(crate) const CLIENT_H: f32 = 608.0;
 
 const ID_EDIT_NAME: i32 = 101;
 const COL_INPUT: COLORREF = COLORREF(0x0024_1B16); // RGB(22, 27, 36)
@@ -67,161 +69,6 @@ pub enum EditorEvent {
     Closed,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ThemeCategory {
-    All,
-    Dmc5,
-    Vocaloid,
-    Game,
-    AppOs,
-    Retro,
-    Glass,
-}
-
-impl ThemeCategory {
-    pub(crate) const ALL: [ThemeCategory; 7] = [
-        Self::All,
-        Self::Dmc5,
-        Self::Vocaloid,
-        Self::Game,
-        Self::AppOs,
-        Self::Retro,
-        Self::Glass,
-    ];
-
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::All => "Todos",
-            Self::Dmc5 => "DMC5",
-            Self::Vocaloid => "Vocaloid",
-            Self::Game => "Juego",
-            Self::AppOs => "App/OS",
-            Self::Retro => "Retro",
-            Self::Glass => "Cristal",
-        }
-    }
-
-    pub(crate) const fn of_theme(id: ThemeId) -> Self {
-        match id {
-            ThemeId::Vergil | ThemeId::Dante => Self::Dmc5,
-            ThemeId::Miku | ThemeId::Teto | ThemeId::Neru => Self::Vocaloid,
-            ThemeId::Zenless
-            | ThemeId::StarRail
-            | ThemeId::Minecraft
-            | ThemeId::Warzone
-            | ThemeId::Mythic => Self::Game,
-            ThemeId::WhatsApp
-            | ThemeId::YouTubeMusic
-            | ThemeId::Discord
-            | ThemeId::Xiaomi => Self::AppOs,
-            ThemeId::Aero | ThemeId::Vintage | ThemeId::SilverPalace => Self::Retro,
-            _ => Self::Glass,
-        }
-    }
-
-    pub(crate) const fn matches(self, id: ThemeId) -> bool {
-        matches!(self, Self::All) || Self::of_theme(id) as u8 == self as u8
-    }
-}
-
-pub(crate) const PART_META: [(&str, &str); 6] = [
-    ("◆", "Colores"),
-    ("▣", "Fondo"),
-    ("◎", "Carátula"),
-    ("●", "Botones"),
-    ("▬", "Barra"),
-    ("ılı", "Espectro"),
-];
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum EditorHit {
-    None,
-    HeaderRandom,
-    HeaderPixelFont,
-    HeaderLivePreview,
-    PartCard(usize),
-    PartPrev(usize),
-    PartNext(usize),
-    ApplyAllFromActive,
-    CategoryTab(usize),
-    ThemeCard(ThemeId),
-    PresetRow(usize),
-    PresetNew,
-    PresetDup,
-    PresetDel,
-    BtnReset,
-    BtnClose,
-    BtnSave,
-}
-
-impl EditorHit {
-    pub(crate) fn is_interactive(self) -> bool {
-        !matches!(self, Self::None)
-    }
-}
-
-// Shared logical DIP geometry helpers (used by both hit-testing and Direct2D rendering)
-pub(crate) fn rect_header_random() -> RectF {
-    RectF::new(490.0, 13.0, 90.0, 26.0)
-}
-pub(crate) fn rect_header_pixel() -> RectF {
-    RectF::new(588.0, 13.0, 82.0, 26.0)
-}
-pub(crate) fn rect_header_live() -> RectF {
-    RectF::new(678.0, 13.0, 142.0, 26.0)
-}
-pub(crate) fn rect_name_box() -> RectF {
-    RectF::new(88.0, 320.0, 230.0, 30.0)
-}
-pub(crate) fn rect_preset_new() -> RectF {
-    RectF::new(142.0, 374.0, 58.0, 24.0)
-}
-pub(crate) fn rect_preset_dup() -> RectF {
-    RectF::new(204.0, 374.0, 60.0, 24.0)
-}
-pub(crate) fn rect_preset_del() -> RectF {
-    RectF::new(268.0, 374.0, 50.0, 24.0)
-}
-pub(crate) fn rect_presets_viewport() -> RectF {
-    RectF::new(24.0, 406.0, 296.0, 130.0)
-}
-pub(crate) fn rect_apply_all_btn() -> RectF {
-    RectF::new(604.0, 69.0, 204.0, 22.0)
-}
-pub(crate) fn rect_part_card(i: usize) -> RectF {
-    let col = (i % 3) as f32;
-    let row = (i / 3) as f32;
-    RectF::new(356.0 + col * 153.0, 99.0 + row * 57.0, 146.0, 49.0)
-}
-pub(crate) fn rect_part_prev(i: usize) -> RectF {
-    let r = rect_part_card(i);
-    RectF::new(r.right() - 42.0, r.y + 5.0, 18.0, 18.0)
-}
-pub(crate) fn rect_part_next(i: usize) -> RectF {
-    let r = rect_part_card(i);
-    RectF::new(r.right() - 22.0, r.y + 5.0, 18.0, 18.0)
-}
-pub(crate) fn rect_category_tab(i: usize) -> RectF {
-    // 7 tabs cleanly spanning x = 356..808 (452px)
-    const WIDTHS: [f32; 7] = [56.0, 56.0, 68.0, 56.0, 64.0, 54.0, 62.0];
-    let mut x = 356.0f32;
-    for w in WIDTHS.iter().take(i) {
-        x += w + 6.0;
-    }
-    RectF::new(x, 258.0, WIDTHS[i], 23.0)
-}
-pub(crate) fn rect_grid_viewport() -> RectF {
-    RectF::new(356.0, 290.0, 446.0, 244.0)
-}
-pub(crate) fn rect_btn_reset() -> RectF {
-    RectF::new(446.0, 561.0, 114.0, 34.0)
-}
-pub(crate) fn rect_btn_close() -> RectF {
-    RectF::new(568.0, 561.0, 80.0, 34.0)
-}
-pub(crate) fn rect_btn_save() -> RectF {
-    RectF::new(656.0, 561.0, 164.0, 34.0)
-}
 
 pub(crate) struct EditorState {
     pub(crate) hwnd: HWND,
@@ -238,7 +85,13 @@ pub(crate) struct EditorState {
     pub(crate) category: ThemeCategory,
     pub(crate) grid_scroll: f32,
     pub(crate) presets_scroll: f32,
+    pub(crate) advanced_mode: bool,
+    pub(crate) color_slot: ColorSlot,
+    pub(crate) wheel_hsv: (f32, f32, f32),
+    pub(crate) tint_base_on_gradient: bool,
+    pub(crate) adv_drag: Option<AdvDrag>,
     pub(crate) hovered: EditorHit,
+    pub(crate) last_mouse: (f32, f32),
     pub(crate) tracking_mouse: bool,
     pub(crate) edit_focused: bool,
     suppress_events: bool,
@@ -266,13 +119,102 @@ impl EditorState {
         }
     }
 
-    fn next_rand_theme(&mut self) -> ThemeId {
+    fn next_rand_u64(&mut self) -> u64 {
         let mut x = self.rng_state;
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
         self.rng_state = x;
+        x
+    }
+
+    fn next_rand_theme(&mut self) -> ThemeId {
+        let x = self.next_rand_u64();
         ThemeId::ALL[(x as usize) % ThemeId::ALL.len()]
+    }
+
+    pub(crate) fn effective_slot_rgb(&self, slot: ColorSlot) -> [u8; 3] {
+        let pal = self.draft.palette();
+        let c = match slot {
+            ColorSlot::Base => pal.base_rgb,
+            ColorSlot::Accent1 => pal.accent1,
+            ColorSlot::Accent2 => pal.accent2,
+            ColorSlot::Text => {
+                crate::ui_layout::Rgb::new(pal.text_main[0], pal.text_main[1], pal.text_main[2])
+            }
+        };
+        [
+            (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (c.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+        ]
+    }
+
+    pub(crate) fn slot_is_custom(&self, slot: ColorSlot) -> bool {
+        match slot {
+            ColorSlot::Base => self.draft.custom_base.is_some(),
+            ColorSlot::Accent1 => self.draft.custom_accent1.is_some(),
+            ColorSlot::Accent2 => self.draft.custom_accent2.is_some(),
+            ColorSlot::Text => self.draft.custom_text.is_some(),
+        }
+    }
+
+    fn set_slot_rgb(&mut self, slot: ColorSlot, rgb: [u8; 3]) {
+        match slot {
+            ColorSlot::Base => self.draft.custom_base = Some(rgb),
+            ColorSlot::Accent1 => self.draft.custom_accent1 = Some(rgb),
+            ColorSlot::Accent2 => self.draft.custom_accent2 = Some(rgb),
+            ColorSlot::Text => self.draft.custom_text = Some(rgb),
+        }
+    }
+
+    pub(crate) fn sync_wheel_from_active_slot(&mut self) {
+        let rgb = self.effective_slot_rgb(self.color_slot);
+        self.wheel_hsv = rgb_to_hsv(rgb);
+    }
+
+    fn apply_adv_drag(&mut self, drag: AdvDrag, x: f32, y: f32) {
+        match drag {
+            AdvDrag::Wheel => {
+                let (cx, cy, r) = adv_wheel_center();
+                let dx = x - cx;
+                let dy = y - cy;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let s = (dist / r).clamp(0.0, 1.0);
+                let h = dy.atan2(dx).to_degrees().rem_euclid(360.0);
+                // Keep reasonable brightness if picking a hue from pure black on accent slots
+                let v = if self.wheel_hsv.2 < 0.08
+                    && matches!(self.color_slot, ColorSlot::Accent1 | ColorSlot::Accent2)
+                {
+                    0.92
+                } else {
+                    self.wheel_hsv.2.max(0.04)
+                };
+                self.wheel_hsv = (h, s, v);
+                let rgb = hsv_to_rgb(h, s, v);
+                self.set_slot_rgb(self.color_slot, rgb);
+            }
+            AdvDrag::ValSlider => {
+                let tr = rect_adv_val_slider();
+                let v = ((x - tr.x) / tr.w).clamp(0.0, 1.0);
+                self.wheel_hsv.2 = v;
+                let rgb = hsv_to_rgb(self.wheel_hsv.0, self.wheel_hsv.1, v);
+                self.set_slot_rgb(self.color_slot, rgb);
+            }
+            AdvDrag::SatSlider => {
+                let tr = rect_adv_sat_slider();
+                let s = ((x - tr.x) / tr.w).clamp(0.0, 1.0);
+                self.wheel_hsv.1 = s;
+                let rgb = hsv_to_rgb(self.wheel_hsv.0, s, self.wheel_hsv.2);
+                self.set_slot_rgb(self.color_slot, rgb);
+            }
+            AdvDrag::RadSlider => {
+                let tr = rect_adv_rad_slider();
+                let t = ((x - tr.x) / tr.w).clamp(0.0, 1.0);
+                let r = (4.0 + t * 26.0).round().clamp(4.0, 30.0) as u8;
+                self.draft.custom_radius = Some(r);
+            }
+        }
     }
 
     pub(crate) fn part_theme(&self, part: usize) -> ThemeId {
@@ -288,7 +230,14 @@ impl EditorState {
 
     fn set_part_theme(&mut self, part: usize, id: ThemeId) {
         match part {
-            0 => self.draft.palette = id,
+            0 => {
+                self.draft.palette = id;
+                self.draft.custom_base = None;
+                self.draft.custom_accent1 = None;
+                self.draft.custom_accent2 = None;
+                self.draft.custom_text = None;
+                self.sync_wheel_from_active_slot();
+            }
             1 => self.draft.bg = id,
             2 => self.draft.art = id,
             3 => self.draft.button = id,
@@ -305,6 +254,12 @@ impl EditorState {
         self.draft.progress = id;
         self.draft.eq = id;
         self.draft.pixel_font = id == ThemeId::Minecraft;
+        self.draft.custom_base = None;
+        self.draft.custom_accent1 = None;
+        self.draft.custom_accent2 = None;
+        self.draft.custom_text = None;
+        self.draft.custom_radius = None;
+        self.sync_wheel_from_active_slot();
     }
 
     pub(crate) fn filtered_themes(&self) -> Vec<ThemeId> {
@@ -376,6 +331,81 @@ impl EditorState {
         }
     }
 
+    pub(crate) fn contextual_hint(&self) -> Option<String> {
+        match self.hovered {
+            EditorHit::None => None,
+            EditorHit::TabMixer => Some("Mezcla las 6 piezas independientes entre los 26 temas".to_string()),
+            EditorHit::TabColors => Some("Personaliza Base, Acentos, Fuente, degradados y redondeo".to_string()),
+            EditorHit::PreviewSwatch(slot) => Some(format!(
+                "Clic para editar '{}' directamente en la rueda de color",
+                slot.label()
+            )),
+            EditorHit::HeaderRandom => Some(if self.advanced_mode {
+                "Genera una combinación armónica de colores al azar".to_string()
+            } else {
+                "Mezcla aleatoriamente las 6 piezas del tema".to_string()
+            }),
+            EditorHit::HeaderPixelFont => Some("Activa o desactiva la tipografía pixelada estilo Voxel".to_string()),
+            EditorHit::HeaderLivePreview => Some("Muestra los cambios al instante en el widget flotante".to_string()),
+            EditorHit::PartCard(p) => Some(format!(
+                "Seleccionar '{}' para asignarle otro tema abajo",
+                PART_META[p].1
+            )),
+            EditorHit::PartPrev(p) | EditorHit::PartNext(p) => Some(format!(
+                "Cambiar rápido al tema anterior o siguiente en '{}'",
+                PART_META[p].1
+            )),
+            EditorHit::ApplyAllFromActive => Some(format!(
+                "Aplica '{}' a las 6 piezas del tema a la vez",
+                self.part_theme(self.active_part).label()
+            )),
+            EditorHit::CategoryTab(i) => ThemeCategory::ALL
+                .get(i)
+                .map(|c| format!("Filtrar temas de la categoría '{}'", c.label())),
+            EditorHit::ThemeCard(tid) => Some(format!(
+                "Clic = asignar {} a {} · Doble clic = aplicar a las 6 piezas",
+                tid.label(),
+                PART_META[self.active_part].1
+            )),
+            EditorHit::AdvSlot(slot) => Some(format!(
+                "Editando '{}' — usa la rueda o los sliders para ajustarlo",
+                slot.label()
+            )),
+            EditorHit::AdvWheel => Some("Haz clic o arrastra para elegir tono y saturación".to_string()),
+            EditorHit::AdvValSlider => Some("Arrastra para ajustar el brillo del color seleccionado".to_string()),
+            EditorHit::AdvSatSlider => Some("Arrastra para ajustar la intensidad de color".to_string()),
+            EditorHit::AdvRadSlider => Some("Ajusta qué tan redondeadas son las esquinas del widget".to_string()),
+            EditorHit::AdvSwap => Some("Intercambia los colores de Acento 1 y Acento 2".to_string()),
+            EditorHit::AdvComplement => Some("Calcula un Acento 2 opuesto (alto contraste) desde Acento 1".to_string()),
+            EditorHit::AdvAnalogous => Some("Calcula un Acento 2 cercano y armónico desde Acento 1".to_string()),
+            EditorHit::AdvAutoBase => Some("Adapta automáticamente el fondo Base al tono de Acento 1".to_string()),
+            EditorHit::AdvResetColors => Some("Restaura los colores y el redondeo originales del tema base".to_string()),
+            EditorHit::AdvFlipLightDark => Some("Cambia rápido entre fondo oscuro y fondo claro con contraste auto".to_string()),
+            EditorHit::AdvTintBaseToggle => Some(if self.tint_base_on_gradient {
+                "Al elegir degradado también adapta el fondo (clic para solo acentos)".to_string()
+            } else {
+                "Solo cambia acentos sin tocar tu fondo actual (clic para incluir fondo)".to_string()
+            }),
+            EditorHit::AdvGradient(i) => GRADIENT_PRESETS.get(i).map(|g| {
+                if self.tint_base_on_gradient {
+                    format!("Aplicar degradado '{}' (acentos + fondo)", g.name)
+                } else {
+                    format!("Aplicar degradado '{}' (solo acentos)", g.name)
+                }
+            }),
+            EditorHit::PresetRow(idx) => self
+                .presets
+                .get(idx)
+                .map(|p| format!("Cargar tu mezcla guardada '{}'", p.name)),
+            EditorHit::PresetNew => Some("Empezar una mezcla nueva desde el tema actual".to_string()),
+            EditorHit::PresetDup => Some("Crear una copia guardada de la mezcla actual".to_string()),
+            EditorHit::PresetDel => Some("Eliminar la mezcla seleccionada de tu lista".to_string()),
+            EditorHit::BtnReset => Some("Volver al tema base sin usar mezclas personalizadas".to_string()),
+            EditorHit::BtnClose => Some("Cerrar el editor (tecla Esc)".to_string()),
+            EditorHit::BtnSave => Some("Guardar esta mezcla en Mis Mezclas y aplicarla al widget".to_string()),
+        }
+    }
+
     pub(crate) fn hit_test(&self, x: f32, y: f32) -> EditorHit {
         if rect_header_random().contains(x, y) {
             return EditorHit::HeaderRandom;
@@ -386,39 +416,102 @@ impl EditorState {
         if rect_header_live().contains(x, y) {
             return EditorHit::HeaderLivePreview;
         }
-        if rect_apply_all_btn().contains(x, y) {
-            return EditorHit::ApplyAllFromActive;
+        if rect_tab_mixer().contains(x, y) {
+            return EditorHit::TabMixer;
         }
-        for i in 0..6 {
-            if rect_part_prev(i).contains(x, y) {
-                return EditorHit::PartPrev(i);
-            }
-            if rect_part_next(i).contains(x, y) {
-                return EditorHit::PartNext(i);
-            }
-            if rect_part_card(i).contains(x, y) {
-                return EditorHit::PartCard(i);
+        if rect_tab_colors().contains(x, y) {
+            return EditorHit::TabColors;
+        }
+        for (i, slot) in ColorSlot::ALL.iter().enumerate() {
+            if rect_preview_swatch(i).contains(x, y) {
+                return EditorHit::PreviewSwatch(*slot);
             }
         }
-        for i in 0..ThemeCategory::ALL.len() {
-            if rect_category_tab(i).contains(x, y) {
-                return EditorHit::CategoryTab(i);
+        if self.advanced_mode {
+            for slot in ColorSlot::ALL {
+                if rect_adv_slot(slot).contains(x, y) {
+                    return EditorHit::AdvSlot(slot);
+                }
             }
-        }
-        let gv = rect_grid_viewport();
-        if gv.contains(x, y) {
-            let themes = self.filtered_themes();
-            for (idx, &tid) in themes.iter().enumerate() {
-                let col = (idx % 4) as f32;
-                let row = (idx / 4) as f32;
-                let tr = RectF::new(
-                    gv.x + col * 113.0,
-                    gv.y + row * 60.0 - self.grid_scroll,
-                    107.0,
-                    54.0,
-                );
-                if tr.contains(x, y) {
-                    return EditorHit::ThemeCard(tid);
+            let (cx, cy, r) = adv_wheel_center();
+            let dx = x - cx;
+            let dy = y - cy;
+            if dx * dx + dy * dy <= (r + 6.0) * (r + 6.0) {
+                return EditorHit::AdvWheel;
+            }
+            let hit_slider = |tr: RectF| -> bool {
+                RectF::new(tr.x - 6.0, tr.y - 7.0, tr.w + 12.0, tr.h + 14.0).contains(x, y)
+            };
+            if hit_slider(rect_adv_val_slider()) {
+                return EditorHit::AdvValSlider;
+            }
+            if hit_slider(rect_adv_sat_slider()) {
+                return EditorHit::AdvSatSlider;
+            }
+            if hit_slider(rect_adv_rad_slider()) {
+                return EditorHit::AdvRadSlider;
+            }
+            if rect_adv_extra(0).contains(x, y) {
+                return EditorHit::AdvSwap;
+            }
+            if rect_adv_extra(1).contains(x, y) {
+                return EditorHit::AdvComplement;
+            }
+            if rect_adv_extra(2).contains(x, y) {
+                return EditorHit::AdvAnalogous;
+            }
+            if rect_adv_extra(3).contains(x, y) {
+                return EditorHit::AdvAutoBase;
+            }
+            if rect_adv_extra(4).contains(x, y) {
+                return EditorHit::AdvResetColors;
+            }
+            if rect_adv_flip_mode().contains(x, y) {
+                return EditorHit::AdvFlipLightDark;
+            }
+            if rect_adv_tint_base().contains(x, y) {
+                return EditorHit::AdvTintBaseToggle;
+            }
+            for i in 0..GRADIENT_PRESETS.len() {
+                if rect_adv_gradient(i).contains(x, y) {
+                    return EditorHit::AdvGradient(i);
+                }
+            }
+        } else {
+            if rect_apply_all_btn().contains(x, y) {
+                return EditorHit::ApplyAllFromActive;
+            }
+            for i in 0..6 {
+                if rect_part_prev(i).contains(x, y) {
+                    return EditorHit::PartPrev(i);
+                }
+                if rect_part_next(i).contains(x, y) {
+                    return EditorHit::PartNext(i);
+                }
+                if rect_part_card(i).contains(x, y) {
+                    return EditorHit::PartCard(i);
+                }
+            }
+            for i in 0..ThemeCategory::ALL.len() {
+                if rect_category_tab(i).contains(x, y) {
+                    return EditorHit::CategoryTab(i);
+                }
+            }
+            let gv = rect_grid_viewport();
+            if gv.contains(x, y) {
+                let themes = self.filtered_themes();
+                for (idx, &tid) in themes.iter().enumerate() {
+                    let col = (idx % 4) as f32;
+                    let row = (idx / 4) as f32;
+                    let tr = RectF::new(
+                        gv.x + col * 113.0,
+                        gv.y + row * 60.0 - self.grid_scroll,
+                        107.0,
+                        54.0,
+                    );
+                    if tr.contains(x, y) {
+                        return EditorHit::ThemeCard(tid);
+                    }
                 }
             }
         }
@@ -455,13 +548,151 @@ impl EditorState {
     fn handle_click(&mut self, hit: EditorHit, is_double_or_right: bool) {
         match hit {
             EditorHit::None => {}
+            EditorHit::TabMixer => {
+                if self.advanced_mode {
+                    self.advanced_mode = false;
+                    self.invalidate();
+                }
+            }
+            EditorHit::TabColors => {
+                if !self.advanced_mode {
+                    self.advanced_mode = true;
+                    self.sync_wheel_from_active_slot();
+                    self.invalidate();
+                }
+            }
+            EditorHit::PreviewSwatch(slot) => {
+                self.advanced_mode = true;
+                self.color_slot = slot;
+                self.sync_wheel_from_active_slot();
+                self.invalidate();
+            }
             EditorHit::HeaderRandom => {
-                for p in 0..6 {
-                    let t = self.next_rand_theme();
-                    self.set_part_theme(p, t);
+                if self.advanced_mode {
+                    // Generate a harmonious random custom palette + accent gradient
+                    let h1 = (self.next_rand_u64() % 360) as f32;
+                    let delta = if self.next_rand_u64().is_multiple_of(2) {
+                        48.0 + (self.next_rand_u64() % 40) as f32
+                    } else {
+                        150.0 + (self.next_rand_u64() % 60) as f32
+                    };
+                    let h2 = (h1 + delta).rem_euclid(360.0);
+                    let s1 = 0.68 + (self.next_rand_u64() % 28) as f32 / 100.0;
+                    let s2 = 0.62 + (self.next_rand_u64() % 34) as f32 / 100.0;
+                    let light = self.draft.is_light();
+                    let a1 = hsv_to_rgb(h1, s1, if light { 0.84 } else { 0.96 });
+                    let a2 = hsv_to_rgb(h2, s2, if light { 0.78 } else { 0.94 });
+                    let base = if light {
+                        hsv_to_rgb(h1, 0.08, 0.96)
+                    } else {
+                        hsv_to_rgb(h1, 0.42, 0.09)
+                    };
+                    self.draft.custom_accent1 = Some(a1);
+                    self.draft.custom_accent2 = Some(a2);
+                    if self.tint_base_on_gradient {
+                        self.draft.custom_base = Some(base);
+                    }
+                    self.sync_wheel_from_active_slot();
+                } else {
+                    for p in 0..6 {
+                        let t = self.next_rand_theme();
+                        self.set_part_theme(p, t);
+                    }
+                    self.draft.custom_radius = None;
                 }
                 self.push_preview();
                 self.invalidate();
+            }
+            EditorHit::AdvSlot(slot) => {
+                self.color_slot = slot;
+                self.sync_wheel_from_active_slot();
+                self.invalidate();
+            }
+            EditorHit::AdvWheel
+            | EditorHit::AdvValSlider
+            | EditorHit::AdvSatSlider
+            | EditorHit::AdvRadSlider => {}
+            EditorHit::AdvSwap => {
+                let a1 = self.effective_slot_rgb(ColorSlot::Accent1);
+                let a2 = self.effective_slot_rgb(ColorSlot::Accent2);
+                self.draft.custom_accent1 = Some(a2);
+                self.draft.custom_accent2 = Some(a1);
+                self.sync_wheel_from_active_slot();
+                self.push_preview();
+                self.invalidate();
+            }
+            EditorHit::AdvComplement => {
+                let (h, s, v) = rgb_to_hsv(self.effective_slot_rgb(ColorSlot::Accent1));
+                let comp = hsv_to_rgb((h + 180.0).rem_euclid(360.0), s.max(0.55), v.max(0.75));
+                self.draft.custom_accent2 = Some(comp);
+                if self.color_slot == ColorSlot::Accent2 {
+                    self.sync_wheel_from_active_slot();
+                }
+                self.push_preview();
+                self.invalidate();
+            }
+            EditorHit::AdvAnalogous => {
+                let (h, s, v) = rgb_to_hsv(self.effective_slot_rgb(ColorSlot::Accent1));
+                let ana = hsv_to_rgb((h + 42.0).rem_euclid(360.0), (s * 0.94).max(0.50), v.max(0.78));
+                self.draft.custom_accent2 = Some(ana);
+                if self.color_slot == ColorSlot::Accent2 {
+                    self.sync_wheel_from_active_slot();
+                }
+                self.push_preview();
+                self.invalidate();
+            }
+            EditorHit::AdvAutoBase => {
+                let (h, s, _) = rgb_to_hsv(self.effective_slot_rgb(ColorSlot::Accent1));
+                let base = if self.draft.is_light() {
+                    hsv_to_rgb(h, (s * 0.10).min(0.10), 0.96)
+                } else {
+                    hsv_to_rgb(h, (s * 0.50).clamp(0.22, 0.52), 0.09)
+                };
+                self.draft.custom_base = Some(base);
+                if self.color_slot == ColorSlot::Base {
+                    self.sync_wheel_from_active_slot();
+                }
+                self.push_preview();
+                self.invalidate();
+            }
+            EditorHit::AdvResetColors => {
+                self.draft.custom_base = None;
+                self.draft.custom_accent1 = None;
+                self.draft.custom_accent2 = None;
+                self.draft.custom_text = None;
+                self.draft.custom_radius = None;
+                self.sync_wheel_from_active_slot();
+                self.push_preview();
+                self.invalidate();
+            }
+            EditorHit::AdvFlipLightDark => {
+                let (h, s, _) = rgb_to_hsv(self.effective_slot_rgb(ColorSlot::Accent1));
+                let base = if self.draft.is_light() {
+                    hsv_to_rgb(h, (s * 0.45).clamp(0.18, 0.48), 0.09)
+                } else {
+                    hsv_to_rgb(h, (s * 0.08).min(0.09), 0.96)
+                };
+                self.draft.custom_base = Some(base);
+                self.draft.custom_text = None;
+                self.sync_wheel_from_active_slot();
+                self.push_preview();
+                self.invalidate();
+            }
+            EditorHit::AdvTintBaseToggle => {
+                self.tint_base_on_gradient = !self.tint_base_on_gradient;
+                self.invalidate();
+            }
+            EditorHit::AdvGradient(idx) => {
+                if let Some(g) = GRADIENT_PRESETS.get(idx) {
+                    self.draft.custom_accent1 = Some(g.accent1);
+                    self.draft.custom_accent2 = Some(g.accent2);
+                    if self.tint_base_on_gradient {
+                        self.draft.custom_base = Some(g.base);
+                    }
+                    self.sync_wheel_from_active_slot();
+                    self.push_preview();
+                    self.invalidate();
+                }
             }
             EditorHit::HeaderPixelFont => {
                 self.draft.pixel_font = !self.draft.pixel_font;
@@ -525,6 +756,7 @@ impl EditorState {
                 if idx < self.presets.len() {
                     self.selected_idx = Some(idx);
                     self.draft = self.presets[idx].clone();
+                    self.sync_wheel_from_active_slot();
                     self.sync_edit_name_from_draft();
                     self.push_preview();
                     self.invalidate();
@@ -535,6 +767,7 @@ impl EditorState {
                 self.selected_idx = None;
                 self.draft =
                     CustomTheme::from_base(format!("Mi Mix {}", self.presets.len() + 1), base);
+                self.sync_wheel_from_active_slot();
                 self.sync_edit_name_from_draft();
                 self.push_preview();
                 unsafe {
@@ -654,6 +887,7 @@ pub fn open_or_focus(
                 if let Some(idx) = active_custom.filter(|&i| i < ed.presets.len()) {
                     ed.selected_idx = Some(idx);
                     ed.draft = ed.presets[idx].clone();
+                    ed.sync_wheel_from_active_slot();
                 }
                 ed.presets_scroll = ed.presets_scroll.min(ed.max_presets_scroll());
                 ed.sync_edit_name_from_draft();
@@ -836,7 +1070,13 @@ pub fn open_or_focus(
             category: ThemeCategory::All,
             grid_scroll: 0.0,
             presets_scroll: 0.0,
+            advanced_mode: false,
+            color_slot: ColorSlot::Accent1,
+            wheel_hsv: (200.0, 0.70, 0.98),
+            tint_base_on_gradient: true,
+            adv_drag: None,
             hovered: EditorHit::None,
+            last_mouse: (0.0, 0.0),
             tracking_mouse: false,
             edit_focused: false,
             suppress_events: false,
@@ -846,6 +1086,7 @@ pub fn open_or_focus(
             br_input,
             d2d,
         };
+        st.sync_wheel_from_active_slot();
         st.sync_edit_name_from_draft();
         st.push_preview();
 
@@ -866,6 +1107,9 @@ pub fn sync_if_open(presets: &[CustomTheme], active_custom: Option<usize>) {
             if let Some(ed) = guard.as_mut() {
                 ed.presets = presets.to_vec();
                 ed.active_idx = active_custom;
+                if ed.selected_idx.is_some_and(|i| i >= ed.presets.len()) {
+                    ed.selected_idx = active_custom.filter(|&i| i < ed.presets.len());
+                }
                 ed.presets_scroll = ed.presets_scroll.min(ed.max_presets_scroll());
                 ed.invalidate();
             }
@@ -947,10 +1191,17 @@ unsafe extern "system" fn editor_wnd_proc(
                             ed.tracking_mouse = true;
                         }
                         let (x, y) = lparam_dip(lparam, ed.scale);
-                        let next_hit = ed.hit_test(x, y);
-                        if next_hit != ed.hovered {
-                            ed.hovered = next_hit;
+                        ed.last_mouse = (x, y);
+                        if let Some(drag) = ed.adv_drag {
+                            ed.apply_adv_drag(drag, x, y);
+                            ed.push_preview();
                             ed.invalidate();
+                        } else {
+                            let next_hit = ed.hit_test(x, y);
+                            if next_hit != ed.hovered {
+                                ed.hovered = next_hit;
+                                ed.invalidate();
+                            }
                         }
                     }
                 }
@@ -962,7 +1213,7 @@ unsafe extern "system" fn editor_wnd_proc(
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(ed) = guard.as_mut() {
                         ed.tracking_mouse = false;
-                        if ed.hovered != EditorHit::None {
+                        if ed.adv_drag.is_none() && ed.hovered != EditorHit::None {
                             ed.hovered = EditorHit::None;
                             ed.invalidate();
                         }
@@ -981,9 +1232,50 @@ unsafe extern "system" fn editor_wnd_proc(
                             return;
                         }
                         let hit = ed.hit_test(x, y);
-                        if hit != EditorHit::None {
+                        let drag_kind = match hit {
+                            EditorHit::AdvWheel => Some(AdvDrag::Wheel),
+                            EditorHit::AdvValSlider => Some(AdvDrag::ValSlider),
+                            EditorHit::AdvSatSlider => Some(AdvDrag::SatSlider),
+                            EditorHit::AdvRadSlider => Some(AdvDrag::RadSlider),
+                            _ => None,
+                        };
+                        if let Some(drag) = drag_kind {
+                            let _ = SetFocus(hwnd);
+                            ed.adv_drag = Some(drag);
+                            SetCapture(hwnd);
+                            ed.apply_adv_drag(drag, x, y);
+                            ed.push_preview();
+                            ed.invalidate();
+                        } else if hit != EditorHit::None {
                             let _ = SetFocus(hwnd);
                             ed.handle_click(hit, false);
+                        }
+                    }
+                }
+            });
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            EDITOR.with(|cell| {
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ed) = guard.as_mut() {
+                        if ed.adv_drag.take().is_some() {
+                            let _ = ReleaseCapture();
+                            let (x, y) = lparam_dip(lparam, ed.scale);
+                            ed.hovered = ed.hit_test(x, y);
+                            ed.invalidate();
+                        }
+                    }
+                }
+            });
+            LRESULT(0)
+        }
+        WM_CAPTURECHANGED => {
+            EDITOR.with(|cell| {
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ed) = guard.as_mut() {
+                        if ed.adv_drag.take().is_some() {
+                            ed.invalidate();
                         }
                     }
                 }
@@ -1010,14 +1302,16 @@ unsafe extern "system" fn editor_wnd_proc(
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(ed) = guard.as_mut() {
                         let step = -(delta / 120.0) * 44.0;
-                        // Scroll presets list if hovering left column, else scroll visual theme grid
-                        let over_presets = matches!(
-                            ed.hovered,
-                            EditorHit::PresetRow(_)
-                                | EditorHit::PresetNew
-                                | EditorHit::PresetDup
-                                | EditorHit::PresetDel
-                        );
+                        // Scroll presets list if hovering left column or its viewport, else scroll visual theme grid
+                        let over_presets = rect_presets_viewport()
+                            .contains(ed.last_mouse.0, ed.last_mouse.1)
+                            || matches!(
+                                ed.hovered,
+                                EditorHit::PresetRow(_)
+                                    | EditorHit::PresetNew
+                                    | EditorHit::PresetDup
+                                    | EditorHit::PresetDel
+                            );
                         if over_presets {
                             let max_s = ed.max_presets_scroll();
                             let next = (ed.presets_scroll + step).clamp(0.0, max_s);
@@ -1025,7 +1319,7 @@ unsafe extern "system" fn editor_wnd_proc(
                                 ed.presets_scroll = next;
                                 ed.invalidate();
                             }
-                        } else {
+                        } else if !ed.advanced_mode {
                             let max_s = ed.max_grid_scroll();
                             let next = (ed.grid_scroll + step).clamp(0.0, max_s);
                             if (next - ed.grid_scroll).abs() > 0.2 {
@@ -1077,10 +1371,20 @@ unsafe extern "system" fn editor_wnd_proc(
             }
             LRESULT(0)
         }
+        WM_KEYDOWN => {
+            if wparam.0 == VK_ESCAPE.0 as usize {
+                let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+                return LRESULT(0);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
         WM_CLOSE => {
             EDITOR.with(|cell| {
-                if let Ok(guard) = cell.try_borrow() {
-                    if let Some(ed) = guard.as_ref() {
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    if let Some(ed) = guard.as_mut() {
+                        if ed.adv_drag.take().is_some() {
+                            let _ = ReleaseCapture();
+                        }
                         ed.emit(EditorEvent::Closed);
                     }
                 }
@@ -1097,8 +1401,10 @@ unsafe extern "system" fn editor_wnd_proc(
                     }
                 }
             });
+            crate::win_glass::trim_working_set();
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
+
