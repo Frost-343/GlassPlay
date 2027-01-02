@@ -1,7 +1,7 @@
 use crate::config::PillSize;
 use crate::theme::ThemeId;
 
-pub use crate::palette::{extract_dual_palette_from_bgra, Rgb};
+pub use crate::palette::{extract_cover_palette_from_bgra, CoverPalette, Rgb};
 pub use crate::ui_state::UiState;
 
 pub const CARD_W: f32 = 344.0;
@@ -10,7 +10,7 @@ pub const MAX_CARD_W: f32 = 520.0;
 pub const CARD_H: f32 = 180.0;
 pub const MIN_CARD_H: f32 = 164.0;
 pub const MAX_CARD_H: f32 = 260.0;
-pub const SETTINGS_H: f32 = 406.0;
+pub const SETTINGS_H: f32 = 420.0;
 pub const SETTINGS_EXTRA_H: f32 = SETTINGS_H - CARD_H;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -144,6 +144,7 @@ pub enum HitTarget {
     VolumeSlider,
     OpacitySlider,
     SettingsTab(SettingsTab),
+    OpenThemeEditor,
     Chip(ChipId),
     Theme(ThemeId),
 }
@@ -164,6 +165,7 @@ impl HitTarget {
                 | HitTarget::NextBtn
                 | HitTarget::MuteBtn
                 | HitTarget::SettingsTab(_)
+                | HitTarget::OpenThemeEditor
                 | HitTarget::Chip(_)
                 | HitTarget::Theme(_)
         )
@@ -237,6 +239,7 @@ pub struct Layout {
     pub tab_bar: RectF,
     pub tab_general: RectF,
     pub tab_themes: RectF,
+    pub tab_editor: RectF,
     pub opacity_label: RectF,
     pub opacity_slider_hit: RectF,
     pub opacity_val: RectF,
@@ -363,7 +366,7 @@ pub fn compute_layout(
     let mut theme_chips = Vec::with_capacity(ThemeId::ALL.len());
     let tgap = 6.0;
     let tw = ((inner_w - tgap * 3.0) / 4.0).floor();
-    let th = 22.0;
+    let th = 20.5;
     for (idx, theme_id) in ThemeId::ALL.iter().copied().enumerate() {
         let col = (idx % 4) as f32;
         let row = (idx / 4) as f32;
@@ -371,7 +374,7 @@ pub fn compute_layout(
             id: theme_id,
             rect: RectF::new(
                 15.0 + col * (tw + tgap),
-                218.0 + s_off + row * (th + 5.0),
+                216.0 + s_off + row * (th + 4.0),
                 tw,
                 th,
             ),
@@ -473,7 +476,10 @@ pub fn compute_layout(
     let vol_cap_w = (cw - 162.0).max(158.0);
     let vol_slider_x = vol_cap_x + 31.0;
     let vol_slider_w = (vol_cap_w - 70.0).max(60.0);
-    let tab_half = ((inner_w - 10.0) * 0.5).floor();
+    let tab_avail = (inner_w - 10.0).max(180.0);
+    let tab_gen_w = (tab_avail * 0.35).floor();
+    let tab_thm_w = (tab_avail * 0.33).floor();
+    let tab_ed_w = (tab_avail - tab_gen_w - tab_thm_w - 4.0).max(60.0);
     let op_slider_w = (inner_w - 90.0).max(160.0);
 
     Layout {
@@ -510,15 +516,16 @@ pub fn compute_layout(
         // Settings (cw x (ch + 226), tabbed: Ajustes | Temas)
         divider_y: 176.0 + s_off,
         tab_bar: RectF::new(15.0, 184.0 + s_off, inner_w, 26.0),
-        tab_general: RectF::new(18.0, 187.0 + s_off, tab_half, 20.0),
-        tab_themes: RectF::new(cw - 18.0 - tab_half, 187.0 + s_off, tab_half, 20.0),
+        tab_general: RectF::new(18.0, 187.0 + s_off, tab_gen_w, 20.0),
+        tab_themes: RectF::new(18.0 + tab_gen_w + 2.0, 187.0 + s_off, tab_thm_w, 20.0),
+        tab_editor: RectF::new(cw - 18.0 - tab_ed_w, 187.0 + s_off, tab_ed_w, 20.0),
         opacity_label: RectF::new(15.0, 218.0 + s_off, 46.0, 20.0),
         opacity_slider_hit: RectF::new(62.0, 217.0 + s_off, op_slider_w, 22.0),
         opacity_val: RectF::new(cw - 52.0, 218.0 + s_off, 37.0, 20.0),
         chips,
         theme_chips,
-        wm_left: RectF::new(15.0, 382.0 + s_off, 130.0, 16.0),
-        wm_right: RectF::new(cw - 164.0, 382.0 + s_off, 149.0, 16.0),
+        wm_left: RectF::new(15.0, 395.0 + s_off, 130.0, 16.0),
+        wm_right: RectF::new(cw - 164.0, 395.0 + s_off, 149.0, 16.0),
     }
 }
 
@@ -616,6 +623,9 @@ pub fn hit_test(
         }
         if layout.tab_themes.contains(px, py) {
             return HitTarget::SettingsTab(SettingsTab::Themes);
+        }
+        if layout.tab_editor.contains(px, py) {
+            return HitTarget::OpenThemeEditor;
         }
         match tab {
             SettingsTab::General => {

@@ -188,9 +188,11 @@ impl LoopbackAnalyzer {
                 let slice = std::slice::from_raw_parts(data as *const f32, frames * ch);
                 for f in 0..frames {
                     let base = f * ch;
-                    let l = slice[base].clamp(-1.5, 1.5);
+                    let raw_l = slice[base];
+                    let l = if raw_l.is_finite() { raw_l.clamp(-1.5, 1.5) } else { 0.0 };
                     let r = if ch >= 2 {
-                        slice[base + 1].clamp(-1.5, 1.5)
+                        let raw_r = slice[base + 1];
+                        if raw_r.is_finite() { raw_r.clamp(-1.5, 1.5) } else { 0.0 }
                     } else {
                         l
                     };

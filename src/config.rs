@@ -1,4 +1,4 @@
-use crate::theme::ThemeId;
+use crate::theme::{CustomTheme, ThemeId};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -269,8 +269,8 @@ impl ReactiveLevel {
         match self {
             ReactiveLevel::Off => 0.0,
             ReactiveLevel::Subtle => 0.55,
-            ReactiveLevel::Medium => 1.0,
-            ReactiveLevel::High => 1.45,
+            ReactiveLevel::Medium => 0.88,
+            ReactiveLevel::High => 1.18,
         }
     }
 }
@@ -286,6 +286,10 @@ pub struct AppConfig {
     pub backdrop_blur: bool,
     pub light_glass: bool,
     pub theme: ThemeId,
+    #[serde(default)]
+    pub custom_themes: Vec<CustomTheme>,
+    #[serde(default)]
+    pub active_custom_theme: Option<usize>,
     pub pill_size: PillSize,
     pub pill_controls: bool,
     pub card_width: f32,
@@ -311,6 +315,8 @@ impl Default for AppConfig {
             backdrop_blur: true,
             light_glass: false,
             theme: ThemeId::LiquidDark,
+            custom_themes: Vec::new(),
+            active_custom_theme: None,
             pill_size: PillSize::Normal,
             pill_controls: true,
             card_width: 344.0,
@@ -363,7 +369,17 @@ impl AppConfig {
             cfg.reactive_level = ReactiveLevel::Medium;
         }
         cfg.audio_reactive = cfg.reactive_level.is_enabled();
-        cfg.light_glass = cfg.theme.is_light();
+        if cfg
+            .active_custom_theme
+            .is_some_and(|i| i >= cfg.custom_themes.len())
+        {
+            cfg.active_custom_theme = None;
+        }
+        cfg.light_glass = cfg
+            .active_custom_theme
+            .and_then(|i| cfg.custom_themes.get(i))
+            .map(|c| c.is_light())
+            .unwrap_or_else(|| cfg.theme.is_light());
         Some(cfg)
     }
 

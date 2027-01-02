@@ -1,5 +1,4 @@
 use super::GlassRenderer;
-use crate::theme::ThemeId;
 use crate::ui_layout::{lerp, RectF, Rgb};
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -73,6 +72,27 @@ pub(super) fn rounded_rect(r: RectF, rad: f32) -> D2D1_ROUNDED_RECT {
 #[inline]
 pub(super) fn pt(x: f32, y: f32) -> D2D_POINT_2F {
     D2D_POINT_2F { x, y }
+}
+
+#[inline]
+pub(super) fn mul_matrix3x2(a: Matrix3x2, b: Matrix3x2) -> Matrix3x2 {
+    Matrix3x2 {
+        M11: a.M11 * b.M11 + a.M12 * b.M21,
+        M12: a.M11 * b.M12 + a.M12 * b.M22,
+        M21: a.M21 * b.M11 + a.M22 * b.M21,
+        M22: a.M21 * b.M12 + a.M22 * b.M22,
+        M31: a.M31 * b.M11 + a.M32 * b.M21 + b.M31,
+        M32: a.M31 * b.M12 + a.M32 * b.M22 + b.M32,
+    }
+}
+
+#[inline]
+pub(super) fn format_pct_stack(pct: i32, buf: &mut [u8; 8]) -> &str {
+    use std::io::Write;
+    let mut cur = std::io::Cursor::new(&mut buf[..]);
+    let _ = write!(cur, "{}%", pct);
+    let len = cur.position() as usize;
+    std::str::from_utf8(&buf[..len]).unwrap_or("")
 }
 
 pub(super) fn bytes_sig(bytes: &[u8]) -> (usize, u64) {
@@ -183,20 +203,34 @@ impl GlassRenderer {
         p3: D2D_POINT_2F,
         br: B,
     ) {
+        // Affine matrix mapping cached unit triangle [(0,0), (1,0), (0,1)] -> [p1, p2, p3]
+        // (zero COM geometry allocations or CPU tessellation per triangle!).
+        let m11 = p2.x - p1.x;
+        let m12 = p2.y - p1.y;
+        let m21 = p3.x - p1.x;
+        let m22 = p3.y - p1.y;
+        if (m11 * m22 - m12 * m21).abs() < 1e-6 {
+            return;
+        }
+        let tri_m = Matrix3x2 {
+            M11: m11,
+            M12: m12,
+            M21: m21,
+            M22: m22,
+            M31: p1.x,
+            M32: p1.y,
+        };
         unsafe {
-            let Ok(path) = self.d2d_factory.CreatePathGeometry() else {
-                return;
+            let mut prev = Matrix3x2::identity();
+            ctx.GetTransform(&mut prev);
+            let combined = if prev == Matrix3x2::identity() {
+                tri_m
+            } else {
+                mul_matrix3x2(tri_m, prev)
             };
-            let Ok(sink) = path.Open() else { return };
-            sink.BeginFigure(
-                p1,
-                windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED,
-            );
-            sink.AddLine(p2);
-            sink.AddLine(p3);
-            sink.EndFigure(windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED);
-            let _ = sink.Close();
-            ctx.FillGeometry(&path, br, None);
+            ctx.SetTransform(&combined);
+            ctx.FillGeometry(&self.unit_triangle, br, None);
+            ctx.SetTransform(&prev);
         }
     }
 
@@ -208,7 +242,26 @@ impl GlassRenderer {
         color: D2D1_COLOR_F,
         shadow: bool,
     ) {
-        let wide: Vec<u16> = text.encode_utf16().collect();
+        let mut stack_buf = [0u16; 128];
+        let mut stack_len = 0usize;
+        let mut overflow_vec: Option<Vec<u16>> = None;
+        for u in text.encode_utf16() {
+            if let Some(v) = overflow_vec.as_mut() {
+                v.push(u);
+            } else if stack_len < stack_buf.len() {
+                stack_buf[stack_len] = u;
+                stack_len += 1;
+            } else {
+                let mut v = Vec::with_capacity(text.len());
+                v.extend_from_slice(&stack_buf);
+                v.push(u);
+                overflow_vec = Some(v);
+            }
+        }
+        let wide: &[u16] = match overflow_vec.as_deref() {
+            Some(v) => v,
+            None => &stack_buf[..stack_len],
+        };
         if wide.is_empty() {
             return;
         }
@@ -216,7 +269,7 @@ impl GlassRenderer {
             if shadow {
                 let sh_rect = RectF::new(rect.x, rect.y + 1.0, rect.w, rect.h);
                 self.d2d_ctx.DrawText(
-                    &wide,
+                    wide,
                     fmt,
                     &d2d_rect(sh_rect),
                     self.brush(rgba(0.0, 0.0, 0.0, 0.42)),
@@ -225,7 +278,7 @@ impl GlassRenderer {
                 );
             }
             self.d2d_ctx.DrawText(
-                &wide,
+                wide,
                 fmt,
                 &d2d_rect(rect),
                 self.brush(color),
@@ -236,12 +289,31 @@ impl GlassRenderer {
     }
 
     pub(super) fn measure_text_width(&self, text: &str, fmt: &IDWriteTextFormat) -> f32 {
-        let wide: Vec<u16> = text.encode_utf16().collect();
+        let mut stack_buf = [0u16; 128];
+        let mut stack_len = 0usize;
+        let mut overflow_vec: Option<Vec<u16>> = None;
+        for u in text.encode_utf16() {
+            if let Some(v) = overflow_vec.as_mut() {
+                v.push(u);
+            } else if stack_len < stack_buf.len() {
+                stack_buf[stack_len] = u;
+                stack_len += 1;
+            } else {
+                let mut v = Vec::with_capacity(text.len());
+                v.extend_from_slice(&stack_buf);
+                v.push(u);
+                overflow_vec = Some(v);
+            }
+        }
+        let wide: &[u16] = match overflow_vec.as_deref() {
+            Some(v) => v,
+            None => &stack_buf[..stack_len],
+        };
         if wide.is_empty() {
             return 0.0;
         }
         unsafe {
-            let Ok(layout) = self.dwrite.CreateTextLayout(&wide, fmt, 2000.0, 40.0) else {
+            let Ok(layout) = self.dwrite.CreateTextLayout(wide, fmt, 2000.0, 40.0) else {
                 return 0.0;
             };
             let mut metrics = Default::default();
@@ -254,8 +326,8 @@ impl GlassRenderer {
     }
 
     #[inline]
-    pub(super) fn fmts(&self, theme: ThemeId) -> &TextFormats {
-        if theme == ThemeId::Minecraft {
+    pub(super) fn fmts(&self, ui: &crate::ui_layout::UiState) -> &TextFormats {
+        if ui.active_uses_pixel_font() {
             self.fmts_mc.as_ref().unwrap_or(&self.fmts_default)
         } else {
             &self.fmts_default
@@ -307,5 +379,48 @@ impl GlassRenderer {
             None,
             &coll,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn apply_m(p: (f32, f32), m: Matrix3x2) -> (f32, f32) {
+        (
+            p.0 * m.M11 + p.1 * m.M21 + m.M31,
+            p.0 * m.M12 + p.1 * m.M22 + m.M32,
+        )
+    }
+
+    #[test]
+    fn unit_triangle_affine_and_composition_exact() {
+        let p1 = (10.0, 20.0);
+        let p2 = (35.0, 14.0);
+        let p3 = (18.0, 48.0);
+        let tri = Matrix3x2 {
+            M11: p2.0 - p1.0,
+            M12: p2.1 - p1.1,
+            M21: p3.0 - p1.0,
+            M22: p3.1 - p1.1,
+            M31: p1.0,
+            M32: p1.1,
+        };
+        let outer = Matrix3x2::rotation(25.0, 50.0, 60.0);
+        let combined = mul_matrix3x2(tri, outer);
+        for &(u, expected_local) in &[((0.0, 0.0), p1), ((1.0, 0.0), p2), ((0.0, 1.0), p3)] {
+            let direct = apply_m(expected_local, outer);
+            let via_comb = apply_m(u, combined);
+            assert!((direct.0 - via_comb.0).abs() < 1e-4);
+            assert!((direct.1 - via_comb.1).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn stack_percent_formatting_matches_std() {
+        let mut buf = [0u8; 8];
+        assert_eq!(format_pct_stack(0, &mut buf), "0%");
+        assert_eq!(format_pct_stack(72, &mut buf), "72%");
+        assert_eq!(format_pct_stack(100, &mut buf), "100%");
     }
 }

@@ -40,7 +40,7 @@ impl GlassRenderer {
         F: FnOnce(&ID2D1DeviceContext, f32, f32, &ID2D1SolidColorBrush),
     {
         let pal = ui.effective_theme_palette();
-        let design = ui.cfg.theme.design();
+        let design = ui.active_design();
         let (cx, cy) = rect.center();
         let scale = 1.0 + 0.07 * hover_amt;
         let is_play = rect.w > 34.0;
@@ -471,6 +471,98 @@ impl GlassRenderer {
                     (bg, bd, rgba_arr(pal.text_main), 1.15)
                 }
             }
+            ButtonStyle::TetoDrill => {
+                let c2 = ui.effective_palette().1;
+                if is_play {
+                    (
+                        rgb_a(accent, lerp(0.92, 1.0, hover_amt)),
+                        rgb_a(c2, lerp(0.86, 1.0, hover_amt)),
+                        rgba(0.10, 0.03, 0.05, 0.99),
+                        1.5,
+                    )
+                } else {
+                    let bg = if active {
+                        rgb_a(accent, lerp(0.32, 0.48, hover_amt))
+                    } else {
+                        rgba(0.14, 0.06, 0.10, lerp(surface_alpha(0.84, op), surface_alpha(0.96, op), hover_amt))
+                    };
+                    let bd = if active {
+                        rgb_a(c2, lerp(0.86, 1.0, hover_amt))
+                    } else {
+                        rgb_a(accent, lerp(0.48, 0.88, hover_amt))
+                    };
+                    (bg, bd, rgba_arr(pal.text_main), 1.15)
+                }
+            }
+            ButtonStyle::NeruKey => {
+                let c2 = ui.effective_palette().1;
+                if is_play {
+                    (
+                        rgb_a(accent, lerp(0.94, 1.0, hover_amt)),
+                        rgb_a(c2, lerp(0.86, 1.0, hover_amt)),
+                        rgba(0.06, 0.06, 0.08, 0.99),
+                        1.5,
+                    )
+                } else {
+                    let bg = if active {
+                        rgb_a(accent, lerp(0.30, 0.46, hover_amt))
+                    } else {
+                        rgba(0.09, 0.09, 0.11, lerp(surface_alpha(0.86, op), surface_alpha(0.97, op), hover_amt))
+                    };
+                    let bd = if active {
+                        rgb_a(c2, lerp(0.88, 1.0, hover_amt))
+                    } else {
+                        rgb_a(accent, lerp(0.50, 0.92, hover_amt))
+                    };
+                    (bg, bd, rgba_arr(pal.text_main), 1.2)
+                }
+            }
+            ButtonStyle::YamatoHilt => {
+                let c2 = ui.effective_palette().1;
+                if is_play {
+                    (
+                        rgba(0.06, 0.11, 0.20, lerp(0.92, 0.99, hover_amt)),
+                        rgb_a(accent, lerp(0.90, 1.0, hover_amt)),
+                        rgba(0.94, 0.98, 1.0, 0.99),
+                        1.7,
+                    )
+                } else {
+                    let bg = if active {
+                        rgb_a(accent, lerp(0.32, 0.48, hover_amt))
+                    } else {
+                        rgba(0.05, 0.08, 0.15, lerp(surface_alpha(0.86, op), surface_alpha(0.97, op), hover_amt))
+                    };
+                    let bd = if active {
+                        rgb_a(c2, lerp(0.88, 1.0, hover_amt))
+                    } else {
+                        rgb_a(accent, lerp(0.50, 0.92, hover_amt))
+                    };
+                    (bg, bd, rgba_arr(pal.text_main), 1.15)
+                }
+            }
+            ButtonStyle::DevilTrigger => {
+                let c2 = ui.effective_palette().1;
+                if is_play {
+                    (
+                        rgb_a(accent, lerp(0.90, 1.0, hover_amt)),
+                        rgb_a(c2, lerp(0.88, 1.0, hover_amt)),
+                        rgba(1.0, 0.97, 0.94, 0.99),
+                        1.7,
+                    )
+                } else {
+                    let bg = if active {
+                        rgb_a(accent, lerp(0.34, 0.50, hover_amt))
+                    } else {
+                        rgba(0.11, 0.04, 0.05, lerp(surface_alpha(0.86, op), surface_alpha(0.97, op), hover_amt))
+                    };
+                    let bd = if active {
+                        rgb_a(c2, lerp(0.88, 1.0, hover_amt))
+                    } else {
+                        rgb_a(accent, lerp(0.54, 0.94, hover_amt))
+                    };
+                    (bg, bd, rgba_arr(pal.text_main), 1.15)
+                }
+            }
             _ => {
                 let bg = if active {
                     if is_play {
@@ -730,6 +822,178 @@ impl GlassRenderer {
                         self.d2d_ctx.FillEllipse(&led, self.brush(led_col));
                     }
                 }
+                ButtonStyle::TetoDrill => {
+                    let c2 = ui.effective_palette().1;
+                    if is_play {
+                        // Tailored Brass & Crimson Coat-Button Medallion (distinct from Miku's holographic orb)
+                        let rad = rect.w * 0.5 * scale;
+                        // Outer warm brass ring bezel
+                        let outer_e = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad + 1.8, radiusY: rad + 1.8 };
+                        self.d2d_ctx.FillEllipse(&outer_e, self.brush(rgb_a(c2, lerp(0.84, 0.98, hover_amt))));
+                        let ell = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad - 0.6, radiusY: rad - 0.6 };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(bg));
+                        // Stitched inner gold hairline ring + 4 miniature brass coat-button studs (N/S/E/W)
+                        let inner_e = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: (rad - 3.0).max(2.0), radiusY: (rad - 3.0).max(2.0) };
+                        self.d2d_ctx.DrawEllipse(&inner_e, self.brush(rgb_a(c2, 0.56)), 0.85, None);
+                        for k in 0..4 {
+                            let a = k as f32 * (PI * 0.5);
+                            let sx = cx + a.cos() * (rad + 0.6);
+                            let sy = cy + a.sin() * (rad + 0.6);
+                            self.d2d_ctx.FillEllipse(
+                                &D2D1_ELLIPSE { point: pt(sx, sy), radiusX: 1.15, radiusY: 1.15 },
+                                self.brush(rgba(1.0, 0.96, 0.86, 0.96)),
+                            );
+                        }
+                    } else {
+                        // Tailored velvet-crimson pill key with double brass stitch
+                        let hw = rect.w * 0.5 * scale;
+                        let hh = rect.h * 0.5 * scale;
+                        let r = RectF::new(cx - hw, cy - hh, hw * 2.0, hh * 2.0);
+                        let rr = rounded_rect(r, hh * 0.85);
+                        self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(bg));
+                        self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgb_a(c2, lerp(0.54, 0.94, hover_amt))), stroke_w, None);
+                        // Tiny bottom brass lapel tab
+                        self.d2d_ctx.FillRoundedRectangle(
+                            &rounded_rect(RectF::new(cx - 3.8, r.bottom() - 3.0, 7.6, 1.5), 0.75),
+                            self.brush(rgb_a(c2, if active || hover_amt > 0.35 { 0.98 } else { 0.68 })),
+                        );
+                    }
+                }
+                ButtonStyle::NeruKey => {
+                    let c2 = ui.effective_palette().1;
+                    if is_play {
+                        // Iconic 2007 Japanese Keitai Center D-Pad / OK Softkey
+                        let rad = rect.w * 0.5 * scale;
+                        let key_r = RectF::new(cx - rad, cy - rad, rad * 2.0, rad * 2.0);
+                        let krr = rounded_rect(key_r, 6.5);
+                        // Subtle dark chassis recess behind key
+                        self.d2d_ctx.FillRoundedRectangle(
+                            &rounded_rect(RectF::new(key_r.x - 1.5, key_r.y - 1.5, key_r.w + 3.0, key_r.h + 3.0), 7.5),
+                            self.brush(rgba(0.03, 0.03, 0.04, 0.88)),
+                        );
+                        self.d2d_ctx.FillRoundedRectangle(&krr, self.brush(bg));
+                        self.d2d_ctx.DrawRoundedRectangle(&krr, self.brush(bd), stroke_w, None);
+                        // 4 Directional Keitai D-Pad tick notches (N/S/E/W)
+                        let tk_br = self.brush(rgba(0.06, 0.06, 0.08, 0.72));
+                        self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(cx - 3.0, key_r.y + 2.2, 6.0, 1.3)), tk_br);
+                        self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(cx - 3.0, key_r.bottom() - 3.5, 6.0, 1.3)), tk_br);
+                        self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(key_r.x + 2.2, cy - 3.0, 1.3, 6.0)), tk_br);
+                        self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(key_r.right() - 3.5, cy - 3.0, 1.3, 6.0)), tk_br);
+                    } else {
+                        // Sharp angular beveled Keitai numeric keypad key
+                        let hw = rect.w * 0.5 * scale;
+                        let hh = rect.h * 0.5 * scale;
+                        let r = RectF::new(cx - hw, cy - hh, hw * 2.0, hh * 2.0);
+                        let rr = rounded_rect(r, 4.0);
+                        self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(bg));
+                        // Crisp top bevel highlight
+                        self.d2d_ctx.DrawLine(
+                            pt(r.x + 3.0, r.y + 1.0),
+                            pt(r.right() - 3.0, r.y + 1.0),
+                            self.brush(rgb_a(accent, lerp(0.35, 0.78, hover_amt))),
+                            0.9,
+                            None,
+                        );
+                        self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(bd), stroke_w, None);
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(cx - 5.0, r.bottom() - 3.2, 10.0, 1.6)),
+                            self.brush(if active || hover_amt > 0.35 {
+                                rgb_a(c2, 0.98)
+                            } else {
+                                rgb_a(accent, 0.76)
+                            }),
+                        );
+                    }
+                }
+                ButtonStyle::YamatoHilt => {
+                    let c2 = ui.effective_palette().1;
+                    let gold_br = self.brush(rgba(0.94, 0.81, 0.44, lerp(0.88, 1.0, hover_amt)));
+                    if is_play {
+                        // Museum-grade DMC5 Yamato Tsuba (katana guard) medallion: spectral aura + obsidian-steel core + antique gold inner rim + carved hitsu-ana slots + 4 diamond guard studs
+                        let rad = rect.w * 0.5 * scale;
+                        // Subtle glowing spectral outer halo
+                        self.d2d_ctx.FillEllipse(
+                            &D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad + 3.2, radiusY: rad + 3.2 },
+                            self.brush(rgb_a(accent, lerp(0.14, 0.30, hover_amt))),
+                        );
+                        let outer_e = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad + 2.2, radiusY: rad + 2.2 };
+                        self.d2d_ctx.DrawEllipse(&outer_e, self.brush(rgb_a(c2, lerp(0.55, 0.95, hover_amt))), 1.2, None);
+                        // Forged obsidian-navy guard body
+                        let ell = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad, radiusY: rad };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(bg));
+                        // Ornate antique-gold inner Tsuba rim + outer spectral ice-blue edge
+                        let inner_gold = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: (rad - 2.3).max(2.0), radiusY: (rad - 2.3).max(2.0) };
+                        self.d2d_ctx.DrawEllipse(&inner_gold, gold_br, 1.35, None);
+                        self.d2d_ctx.DrawEllipse(&ell, self.brush(bd), stroke_w, None);
+                        // Twin carved crescent hitsu-ana (traditional katana guard slots) rimmed in gold with cyan glow
+                        let hi_x = rad * 0.68;
+                        let hi_h = rad * 0.32;
+                        let h_br = self.brush(rgb_a(accent, lerp(0.65, 0.96, hover_amt)));
+                        self.d2d_ctx.DrawLine(pt(cx - hi_x, cy - hi_h), pt(cx - hi_x, cy + hi_h), h_br, 1.5, Some(&self.round_stroke));
+                        self.d2d_ctx.DrawLine(pt(cx + hi_x, cy - hi_h), pt(cx + hi_x, cy + hi_h), h_br, 1.5, Some(&self.round_stroke));
+                        // 4 forged diamond cardinal Tsuba studs (N/S gold, E/W mirror-silver)
+                        let sbr = self.brush(rgba(0.96, 0.99, 1.0, 0.96));
+                        for k in 0..4 {
+                            let a = k as f32 * (PI * 0.5);
+                            let nx = cx + a.cos() * (rad - 1.0);
+                            let ny = cy + a.sin() * (rad - 1.0);
+                            let d_s = 1.75f32;
+                            let br_s = if k % 2 == 0 { gold_br } else { sbr };
+                            self.fill_triangle(&self.d2d_ctx, pt(nx, ny - d_s), pt(nx + d_s, ny), pt(nx, ny + d_s), br_s);
+                            self.fill_triangle(&self.d2d_ctx, pt(nx, ny - d_s), pt(nx, ny + d_s), pt(nx - d_s, ny), br_s);
+                        }
+                    } else {
+                        // Sleek forged steel Yamato scabbard key with top silver blade gleam & gold/violet diagonal corner pins
+                        let hw = rect.w * 0.5 * scale;
+                        let hh = rect.h * 0.5 * scale;
+                        let r = RectF::new(cx - hw, cy - hh, hw * 2.0, hh * 2.0);
+                        let rr = rounded_rect(r, 4.2);
+                        self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(bg));
+                        self.d2d_ctx.DrawLine(
+                            pt(r.x + 3.5, r.y + 1.0),
+                            pt(r.right() - 3.5, r.y + 1.0),
+                            self.brush(rgba(0.94, 0.99, 1.0, lerp(0.42, 0.88, hover_amt))),
+                            1.0,
+                            None,
+                        );
+                        self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(bd), stroke_w, None);
+                        // Aristocratic gold top-left & SDT violet bottom-right corner bevel slashes
+                        self.d2d_ctx.DrawLine(pt(r.x + 1.0, r.y + 4.8), pt(r.x + 4.8, r.y + 1.0), gold_br, 1.25, None);
+                        self.d2d_ctx.DrawLine(pt(r.right() - 4.8, r.bottom() - 1.0), pt(r.right() - 1.0, r.bottom() - 4.8), self.brush(rgb_a(c2, 0.88)), 1.15, None);
+                    }
+                }
+                ButtonStyle::DevilTrigger => {
+                    let c2 = ui.effective_palette().1;
+                    if is_play {
+                        // Molten Devil Trigger Crimson Core medallion with magma outer bevel & twin Rebellion rib notches
+                        let rad = rect.w * 0.5 * scale;
+                        self.d2d_ctx.FillEllipse(
+                            &D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad + 3.0, radiusY: rad + 3.0 },
+                            self.brush(rgb_a(c2, lerp(0.18, 0.36, hover_amt))),
+                        );
+                        let ell = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: rad, radiusY: rad };
+                        self.d2d_ctx.FillEllipse(&ell, self.brush(bg));
+                        self.d2d_ctx.DrawEllipse(&ell, self.brush(bd), stroke_w, None);
+                        let inner_e = D2D1_ELLIPSE { point: pt(cx, cy), radiusX: (rad - 3.0).max(2.0), radiusY: (rad - 3.0).max(2.0) };
+                        self.d2d_ctx.DrawEllipse(&inner_e, self.brush(rgba(1.0, 0.88, 0.72, 0.44)), 0.85, None);
+                    } else {
+                        let hw = rect.w * 0.5 * scale;
+                        let hh = rect.h * 0.5 * scale;
+                        let r = RectF::new(cx - hw, cy - hh, hw * 2.0, hh * 2.0);
+                        let rr = rounded_rect(r, 5.5);
+                        self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(bg));
+                        self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(bd), stroke_w, None);
+                        // Ebony/Ivory crisp bottom metallic trim
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(cx - 4.5, r.bottom() - 3.0, 9.0, 1.5)),
+                            self.brush(if active || hover_amt > 0.35 {
+                                rgb_a(c2, 0.96)
+                            } else {
+                                rgba(0.92, 0.90, 0.88, 0.65)
+                            }),
+                        );
+                    }
+                }
             _ => {
                     let rad = rect.w * 0.5 * scale;
                     let ell = D2D1_ELLIPSE {
@@ -844,27 +1108,42 @@ impl GlassRenderer {
                             &D2D1_ELLIPSE { point: pt(cx, cy + rad - 0.6), radiusX: 1.3, radiusY: 1.3 },
                             self.brush(rgb_a(c2, 0.92)),
                         );
-                    } else if design.button == ButtonStyle::MikuSynth && is_play {
-                        // Luminous Miku Teal inner specular crescent + magenta concert halo ring
+                    } else if matches!(
+                        design.button,
+                        ButtonStyle::MikuSynth
+                            | ButtonStyle::TetoDrill
+                            | ButtonStyle::NeruKey
+                            | ButtonStyle::YamatoHilt
+                            | ButtonStyle::DevilTrigger
+                    ) && is_play
+                    {
+                        // Luminous character-themed inner specular crescent + secondary concert halo ring
                         let c2 = ui.effective_palette().1;
                         let halo = D2D1_ELLIPSE {
                             point: pt(cx, cy),
                             radiusX: rad + 2.0,
                             radiusY: rad + 2.0,
                         };
-                        self.d2d_ctx.DrawEllipse(&halo, self.brush(rgb_a(c2, 0.56)), 1.05, None);
+                        self.d2d_ctx.DrawEllipse(&halo, self.brush(rgb_a(c2, 0.58)), 1.05, None);
                         let dome = D2D1_ELLIPSE {
                             point: pt(cx, cy - rad * 0.34),
                             radiusX: rad * 0.58,
                             radiusY: rad * 0.28,
                         };
-                        self.d2d_ctx.FillEllipse(&dome, self.brush(rgba(0.92, 1.0, 1.0, 0.28)));
-                    } else if design.button == ButtonStyle::MikuSynth {
-                        // Tiny magenta synth LED pip at bottom of secondary keys
+                        self.d2d_ctx.FillEllipse(&dome, self.brush(rgba(1.0, 0.98, 0.96, 0.28)));
+                    } else if matches!(
+                        design.button,
+                        ButtonStyle::MikuSynth
+                            | ButtonStyle::TetoDrill
+                            | ButtonStyle::NeruKey
+                            | ButtonStyle::YamatoHilt
+                            | ButtonStyle::DevilTrigger
+                    ) {
+                        // Tiny secondary accent LED pip at bottom of Pill secondary keys
                         let c2 = ui.effective_palette().1;
                         self.d2d_ctx.FillEllipse(
                             &D2D1_ELLIPSE { point: pt(cx, cy + rad - 1.2), radiusX: 1.2, radiusY: 1.2 },
-                            self.brush(rgb_a(c2, 0.90)),
+                            self.brush(rgb_a(c2, 0.92)),
                         );
                     } else if design.button == ButtonStyle::GlassCircle && rad > 4.0 {
                         // iOS 26 Liquid Glass curved upper specular crescent

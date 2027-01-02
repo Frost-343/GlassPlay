@@ -1,7 +1,7 @@
 use super::primitives::{d2d_rect, pt, rgb_a, rgba, rgba_arr, rounded_rect, surface_alpha};
 use super::GlassRenderer;
 use crate::config::PillSize;
-use crate::theme::{EqStyle, ProgressStyle, ThemeId, ThemePalette};
+use crate::theme::{EqStyle, ProgressStyle, ThemePalette};
 use crate::ui_layout::{lerp, smoothstep, HitTarget, Layout, RectF, UiState};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP;
 use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ELLIPSE};
@@ -67,13 +67,13 @@ impl GlassRenderer {
                 text_w + 16.0,
                 layout.pill_title.h,
             );
-            let fmts = self.fmts(ui.cfg.theme);
+            let fmts = self.fmts(ui);
             self.draw_text(title, shifted, &fmts.pill_title, text_main, !light);
             unsafe {
                 self.d2d_ctx.PopAxisAlignedClip();
             }
         } else {
-            let fmts = self.fmts(ui.cfg.theme);
+            let fmts = self.fmts(ui);
             self.draw_text(
                 title,
                 layout.pill_title,
@@ -83,13 +83,13 @@ impl GlassRenderer {
             );
         }
         if ui.cfg.pill_size != PillSize::Nano {
-            let fmts = self.fmts(ui.cfg.theme);
+            let fmts = self.fmts(ui);
             self.draw_text(
                 artist,
                 layout.pill_artist,
                 &fmts.pill_artist,
                 text_sub,
-                ui.cfg.theme == ThemeId::Minecraft,
+                ui.active_uses_pixel_font(),
             );
         }
 
@@ -190,7 +190,7 @@ impl GlassRenderer {
         }
 
         // Equalizer (driven by real WASAPI FFT bands + studio peak-hold caps)
-        let design = ui.cfg.theme.design();
+        let design = ui.active_design();
         let eq_color = rgb_a(ui.effective_accent(), 0.98);
         let lv = ui.eq_levels;
         let pk = ui.eq_peaks;
@@ -604,6 +604,109 @@ impl GlassRenderer {
                         );
                     }
                 }
+                EqStyle::TetoDrills => {
+                    // 5 Kasane Teto tapered crimson drill spires with warm gold diamond peak sparks
+                    let c2 = ui.effective_palette().1;
+                    let cap_br = self.brush(rgb_a(c2, 0.98));
+                    for i in 0..5 {
+                        let lvl = lv[i];
+                        let peak = pk[i];
+                        let h = 2.8 + 11.4 * lvl;
+                        let x = layout.pill_eq.x + i as f32 * 3.3;
+                        let mid = x + 1.1;
+                        let bot = layout.pill_eq.bottom();
+                        let tip = bot - h;
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(x, bot),
+                            pt(mid, tip),
+                            pt(x + 2.2, bot),
+                            self.brush(eq_color),
+                        );
+                        let py = if show_peaks && peak > lvl + 0.04 {
+                            (bot - (2.8 + 11.4 * peak) - 1.4).max(layout.pill_eq.y + 1.0)
+                        } else {
+                            tip
+                        };
+                        let d = 1.25f32;
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - d), pt(mid + d, py), pt(mid, py + d), cap_br);
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - d), pt(mid, py + d), pt(mid - d, py), cap_br);
+                    }
+                }
+                EqStyle::NeruSignal => {
+                    // 5 Akita Neru segmented cellular/DTMF signal bars with amber peak caps
+                    let c2 = ui.effective_palette().1;
+                    let cap_c = rgb_a(c2, 0.98);
+                    for i in 0..5 {
+                        let lvl = lv[i];
+                        let peak = pk[i];
+                        let x = layout.pill_eq.x + i as f32 * 3.3;
+                        let segs = ((lvl * 5.0).ceil() as usize).clamp(1, 5);
+                        for s in 0..segs {
+                            let sy = layout.pill_eq.bottom() - (s as f32 + 1.0) * 2.65;
+                            self.d2d_ctx.FillRoundedRectangle(
+                                &rounded_rect(RectF::new(x, sy, 2.1, 1.85), 0.45),
+                                self.brush(eq_color),
+                            );
+                        }
+                        let py = if show_peaks && peak > lvl + 0.04 {
+                            (layout.pill_eq.bottom() - (2.4 + 11.6 * peak) - 1.6).max(layout.pill_eq.y)
+                        } else {
+                            layout.pill_eq.bottom() - (segs as f32) * 2.65 - 1.6
+                        };
+                        self.d2d_ctx.FillRoundedRectangle(
+                            &rounded_rect(RectF::new(x, py.max(layout.pill_eq.y), 2.1, 1.5), 0.45),
+                            self.brush(cap_c),
+                        );
+                    }
+                }
+                EqStyle::MirageBlades => {
+                    // 5 Vergil Summoned Mirage Swords with gold cross-guards & violet diamond tips
+                    let c2 = ui.effective_palette().1;
+                    for i in 0..5 {
+                        let lvl = lv[i];
+                        let peak = pk[i];
+                        let h = 3.2 + 11.4 * lvl;
+                        let x = layout.pill_eq.x + i as f32 * 3.3;
+                        let mid = x + 1.1;
+                        let bot = layout.pill_eq.bottom();
+                        let hilt_y = bot - 1.5;
+                        let tip = bot - h;
+                        self.fill_triangle(&self.d2d_ctx, pt(x + 0.2, hilt_y), pt(mid, tip), pt(x + 2.0, hilt_y), self.brush(eq_color));
+                        self.d2d_ctx.DrawLine(pt(x - 0.1, hilt_y), pt(x + 2.3, hilt_y), self.brush(rgba(0.93, 0.80, 0.44, 0.82)), 0.8, None);
+                        self.d2d_ctx.DrawLine(pt(mid, bot), pt(mid, tip + 0.4), self.brush(rgba(0.96, 0.99, 1.0, 0.85)), 0.65, None);
+                        let py = if show_peaks && peak > lvl + 0.04 {
+                            (bot - (3.2 + 11.4 * peak) - 1.5).max(layout.pill_eq.y + 1.0)
+                        } else {
+                            tip
+                        };
+                        let pd = 1.25;
+                        let pbr = self.brush(rgb_a(c2, 0.98));
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid + pd * 0.7, py), pt(mid, py + pd), pbr);
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid, py + pd), pt(mid - pd * 0.7, py), pbr);
+                    }
+                }
+                EqStyle::HellfireBars => {
+                    // 5 Dante crimson->magma hellfire spikes with bright ember caps
+                    let c2 = ui.effective_palette().1;
+                    for i in 0..5 {
+                        let lvl = lv[i];
+                        let peak = pk[i];
+                        let h = 2.8 + 11.4 * lvl;
+                        let x = layout.pill_eq.x + i as f32 * 3.3;
+                        let mid = x + 1.1;
+                        let bot = layout.pill_eq.bottom();
+                        let tip = bot - h;
+                        let col = ui.effective_accent().lerp(c2, (lvl * 0.85).clamp(0.0, 1.0));
+                        self.fill_triangle(&self.d2d_ctx, pt(x, bot), pt(mid, tip), pt(x + 2.2, bot), self.brush(rgb_a(col, 0.96)));
+                        let py = if show_peaks && peak > lvl + 0.04 {
+                            (bot - (2.8 + 11.4 * peak) - 1.4).max(layout.pill_eq.y + 0.5)
+                        } else {
+                            tip
+                        };
+                        self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(x, py, 2.2, 1.4)), self.brush(rgba(1.0, 0.94, 0.76, 0.98)));
+                    }
+                }
             }
 
             // Theme-matched mini progress bar on all 4 Pill sizes (Nano / Mini / Normal / Large)
@@ -637,7 +740,7 @@ impl GlassRenderer {
             pal.rail_bg[2],
             (pal.rail_bg[3] * 0.85).clamp(0.10, 0.45),
         );
-        let design = ui.cfg.theme.design();
+        let design = ui.active_design();
         let t_now = ui.anim_epoch.elapsed().as_secs_f32();
 
         match design.progress {
@@ -1099,7 +1202,7 @@ impl GlassRenderer {
                     let mut nx = fill.x + 2.5;
                     let mut ni = 0usize;
                     while nx + 3.5 < fill.right() - 1.5 {
-                        let ny = if ni % 2 == 0 { fill.y + 0.35 } else { fill.bottom() - nh - 0.35 };
+                        let ny = if ni.is_multiple_of(2) { fill.y + 0.35 } else { fill.bottom() - nh - 0.35 };
                         self.d2d_ctx.FillRoundedRectangle(
                             &rounded_rect(RectF::new(nx, ny, 4.5, nh), nh * 0.5),
                             self.brush(rgba(0.94, 1.0, 1.0, 0.44)),
@@ -1120,6 +1223,93 @@ impl GlassRenderer {
                     &D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.05, radiusY: 1.05 },
                     self.brush(rgba(0.96, 1.0, 1.0, 0.98)),
                 );
+            }
+            ProgressStyle::UtauWave => {
+                // Mini Kasane Teto brass-framed crimson ribbon + pointed drill-cone playhead
+                let rr = rounded_rect(track, bar_h * 0.5);
+                self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(tr_col));
+                self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgb_a(c2, 0.52)), 0.75, None);
+                if ratio > 0.002 {
+                    let fill = RectF::new(track.x, track.y, (bar_w * ratio).max(bar_h), bar_h);
+                    let stops = [
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.98) },
+                        D2D1_GRADIENT_STOP { position: 0.72, color: rgb_a(c1.lerp(c2, 0.28), 0.98) },
+                        D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                    ];
+                    if let Ok(lin) = self.create_linear_brush(pt(fill.x, cy), pt(fill.right(), cy), &stops) {
+                        self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill, bar_h * 0.5), &lin);
+                    }
+                }
+                let d = 2.6f32;
+                let base_x = tx - d * 0.8;
+                let tip_x = tx + d * 1.4;
+                self.fill_triangle(&self.d2d_ctx, pt(base_x, cy - d * 0.9), pt(tip_x, cy), pt(base_x, cy + d * 0.9), self.brush(rgb_a(c1, 0.99)));
+                self.d2d_ctx.DrawLine(pt(base_x + 0.3, cy - d * 0.75), pt(base_x + 0.3, cy + d * 0.75), self.brush(rgb_a(c2, 0.98)), 1.0, None);
+                self.d2d_ctx.DrawLine(pt(tx, cy - d * 0.5), pt(tx + d * 0.35, cy + d * 0.4), self.brush(rgb_a(c2, 0.98)), 0.95, None);
+            }
+            ProgressStyle::NeruBeep => {
+                // Mini Akita Neru discrete Keitai LCD cell progress meter + amber block cursor
+                self.d2d_ctx.FillRectangle(&d2d_rect(track), self.brush(rgba(0.04, 0.05, 0.04, 0.84)));
+                self.d2d_ctx.DrawRectangle(&d2d_rect(track), self.brush(rgb_a(c1, 0.52)), 0.7, None);
+                let cells = 14usize;
+                let gap = 1.4f32;
+                let cw = ((bar_w - 2.0 - gap * (cells as f32 - 1.0)) / cells as f32).max(1.5);
+                let exact = ratio * cells as f32;
+                let act = (exact.floor() as usize).min(cells - 1);
+                for i in 0..cells {
+                    let cx_c = track.x + 1.0 + i as f32 * (cw + gap);
+                    let col = if (i as f32) + 1.0 <= exact {
+                        rgb_a(c1, 0.98)
+                    } else if i == act && ratio > 0.002 {
+                        rgb_a(c2, 0.98)
+                    } else {
+                        rgb_a(c1, 0.14)
+                    };
+                    self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(cx_c, track.y + 0.5, cw, (bar_h - 1.0).max(1.2))), self.brush(col));
+                }
+                self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(tx - 1.1, cy - 2.5, 2.2, 5.0)), self.brush(rgb_a(c2, 0.99)));
+            }
+            ProgressStyle::JudgmentCut => {
+                // Mini Vergil Unsheathing Yamato rail (gold tsuba guard + mirror-steel blade + diagonal Judgment Cut playhead)
+                let rr = rounded_rect(track, 1.3);
+                self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(tr_col));
+                self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgb_a(c1, 0.60)), 0.75, None);
+                if ratio > 0.002 {
+                    let fill = RectF::new(track.x, track.y, (bar_w * ratio).max(bar_h), bar_h);
+                    let stops = [
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 0.52, color: rgba(0.88, 0.97, 1.0, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                    ];
+                    if let Ok(lin) = self.create_linear_brush(pt(fill.x, cy), pt(fill.right(), cy), &stops) {
+                        self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill, 1.3), &lin);
+                    }
+                }
+                // Mini gold Tsuba vertical crossguard at blade origin
+                self.d2d_ctx.FillRectangle(&d2d_rect(RectF::new(track.x - 0.8, cy - bar_h * 0.95, 1.6, bar_h * 1.9)), self.brush(rgba(0.94, 0.81, 0.44, 0.96)));
+                self.d2d_ctx.DrawLine(pt(tx - 2.8, cy + 3.0), pt(tx + 2.8, cy - 3.0), self.brush(rgb_a(c1, 0.99)), 2.0, Some(&self.round_stroke));
+                self.d2d_ctx.DrawLine(pt(tx - 2.0, cy + 2.3), pt(tx + 2.0, cy - 2.3), self.brush(rgba(0.98, 0.99, 1.0, 0.99)), 0.95, Some(&self.round_stroke));
+            }
+            ProgressStyle::StyleGauge => {
+                // Mini Dante molten crimson->magma gauge + fiery diamond playhead
+                let rr = rounded_rect(track, 1.5);
+                self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(tr_col));
+                self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(rgb_a(c1, 0.56)), 0.7, None);
+                if ratio > 0.002 {
+                    let fill = RectF::new(track.x, track.y, (bar_w * ratio).max(bar_h), bar_h);
+                    let stops = [
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.98) },
+                        D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                    ];
+                    if let Ok(lin) = self.create_linear_brush(pt(fill.x, cy), pt(fill.right(), cy), &stops) {
+                        self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill, 1.5), &lin);
+                    }
+                }
+                let d = 2.6f32;
+                let obr = self.brush(rgb_a(c2, 0.99));
+                self.fill_triangle(&self.d2d_ctx, pt(tx, cy - d), pt(tx + d * 1.15, cy), pt(tx, cy + d), obr);
+                self.fill_triangle(&self.d2d_ctx, pt(tx, cy - d), pt(tx, cy + d), pt(tx - d * 1.15, cy), obr);
+                self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.0, radiusY: 1.0 }, self.brush(rgba(1.0, 0.96, 0.88, 0.98)));
             }
             ProgressStyle::SmoothGradient => {
                 self.d2d_ctx

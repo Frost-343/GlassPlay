@@ -228,9 +228,11 @@ impl SpotifyAudioController {
                             if let (
                                 Some(AudioCommand::SetVolume(_)),
                                 AudioCommand::SetVolume(_),
-                            ) = (pending.last(), &next_cmd)
+                            ) = (pending.last_mut(), &next_cmd)
                             {
-                                *pending.last_mut().unwrap() = next_cmd;
+                                if let Some(last) = pending.last_mut() {
+                                    *last = next_cmd;
+                                }
                             } else {
                                 pending.push(next_cmd);
                             }

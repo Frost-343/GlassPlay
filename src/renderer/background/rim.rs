@@ -3,6 +3,7 @@ use super::super::{FrameCtx, GlassRenderer};
 use crate::theme::BgStyle;
 use crate::ui_layout::{lerp, RectF, ResizeEdge, UiState};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_GRADIENT_STOP;
+use windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE;
 
 impl GlassRenderer {
     pub(in super::super) unsafe fn draw_rim_and_effects(&self, f: &FrameCtx, ui: &UiState) {
@@ -142,6 +143,39 @@ impl GlassRenderer {
             self.d2d_ctx.DrawLine(pt(x0, y1), pt(x0 + arm, y1), br2, lw, None);
         }
 
+        // 5c. DMC5 Vergil Aristocratic Yamato Corner Blade Cuts + Katana Glint Stars + Gold Clasps (always visible at rest)
+        if design.bg == BgStyle::YamatoRift {
+            let pad = (corner_r * 0.40).max(5.0);
+            let sl = 9.5f32;
+            let x0 = gx + pad;
+            let y0 = pad;
+            let x1 = gx + gw - pad;
+            let y1 = gh - pad;
+            let br_c1 = self.brush(rgb_a(c1, 0.86));
+            let br_c2 = self.brush(rgb_a(c2, 0.84));
+            let br_w = self.brush(rgba(0.96, 0.99, 1.0, 0.88));
+            let br_g = self.brush(rgba(0.94, 0.81, 0.44, 0.82));
+            // Top-left Yamato diagonal cyan slash + white core + tiny 4-pt glint
+            self.d2d_ctx.DrawLine(pt(x0, y0 + sl), pt(x0 + sl, y0), br_c1, 1.85, None);
+            self.d2d_ctx.DrawLine(pt(x0 + 0.8, y0 + sl * 0.82), pt(x0 + sl * 0.82, y0 + 0.8), br_w, 0.8, None);
+            let sx0 = x0 + sl * 0.45;
+            let sy0 = y0 + sl * 0.45;
+            self.d2d_ctx.DrawLine(pt(sx0 - 2.6, sy0), pt(sx0 + 2.6, sy0), br_w, 0.75, None);
+            self.d2d_ctx.DrawLine(pt(sx0, sy0 - 2.6), pt(sx0, sy0 + 2.6), br_w, 0.75, None);
+            // Bottom-right SDT violet diagonal counter-slash + white core + 4-pt glint
+            self.d2d_ctx.DrawLine(pt(x1 - sl, y1), pt(x1, y1 - sl), br_c2, 1.85, None);
+            self.d2d_ctx.DrawLine(pt(x1 - sl * 0.82, y1 - 0.8), pt(x1 - 0.8, y1 - sl * 0.82), br_w, 0.8, None);
+            let sx1 = x1 - sl * 0.45;
+            let sy1 = y1 - sl * 0.45;
+            self.d2d_ctx.DrawLine(pt(sx1 - 2.4, sy1), pt(sx1 + 2.4, sy1), br_w, 0.75, None);
+            self.d2d_ctx.DrawLine(pt(sx1, sy1 - 2.4), pt(sx1, sy1 + 2.4), br_w, 0.75, None);
+            // Antique gold Yamato corner clasps at top-right & bottom-left
+            self.d2d_ctx.DrawLine(pt(x1 - 6.5, y0), pt(x1, y0), br_g, 1.35, None);
+            self.d2d_ctx.DrawLine(pt(x1, y0), pt(x1, y0 + 6.5), br_g, 1.35, None);
+            self.d2d_ctx.DrawLine(pt(x0, y1 - 6.5), pt(x0, y1), br_g, 1.35, None);
+            self.d2d_ctx.DrawLine(pt(x0, y1), pt(x0 + 6.5, y1), br_g, 1.35, None);
+        }
+
         // 6. Theme-Aware Audio-Reactive Perimeter Effect
         let rx_int = ui.reactive_intensity();
         if rx_int > 0.0 {
@@ -222,6 +256,106 @@ impl GlassRenderer {
                                 1.60 + 1.55 * max_glow.min(1.0),
                                 None,
                             );
+                        }
+                    }
+                    BgStyle::ChimeraStage => {
+                        // Kasane Teto brushed-brass outer bezel + pulsing crimson-gold corner filigree flares
+                        let tt_stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c2, (0.92 * bass_glow).min(0.98)) },
+                            D2D1_GRADIENT_STOP { position: 0.50, color: rgb_a(c1, (0.86 * max_glow).min(0.96)) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, (0.92 * treb_glow).min(0.98)) },
+                        ];
+                        if let Ok(tt_br) = self.create_linear_brush(pt(gx, 0.0), pt(gx, gh), &tt_stops) {
+                            self.d2d_ctx.DrawRoundedRectangle(
+                                &outer_rr,
+                                &tt_br,
+                                1.65 + 1.25 * max_glow.min(1.0),
+                                None,
+                            );
+                        }
+                        // 4 corner champagne-gold diamond studs blooming on beat/treble
+                        let pad = (corner_r * 0.42).max(6.0);
+                        let sd = 2.0 + 1.8 * treb_glow.min(1.0);
+                        let sbr = self.brush(rgb_a(c2, (0.88 * max_glow).min(0.98)));
+                        for &(sx, sy) in &[
+                            (gx + pad, pad),
+                            (gx + gw - pad, pad),
+                            (gx + pad, gh - pad),
+                            (gx + gw - pad, gh - pad),
+                        ] {
+                            self.fill_triangle(&self.d2d_ctx, pt(sx, sy - sd), pt(sx + sd, sy), pt(sx, sy + sd), sbr);
+                            self.fill_triangle(&self.d2d_ctx, pt(sx, sy - sd), pt(sx, sy + sd), pt(sx - sd, sy), sbr);
+                        }
+                    }
+                    BgStyle::NeruPhone => {
+                        // Akita Neru crisp high-contrast yellow Keitai chassis bezel + high-voltage corner strobes
+                        let nr_stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, (0.98 * bass_glow).min(0.99)) },
+                            D2D1_GRADIENT_STOP { position: 0.72, color: rgb_a(c1, (0.64 * max_glow).min(0.84)) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, (0.95 * treb_glow).min(0.99)) },
+                        ];
+                        if let Ok(nr_br) = self.create_linear_brush(pt(gx, 0.0), pt(gx + gw, 0.0), &nr_stops) {
+                            self.d2d_ctx.DrawRoundedRectangle(
+                                &outer_rr,
+                                &nr_br,
+                                1.55 + 1.35 * max_glow.min(1.0),
+                                None,
+                            );
+                        }
+                        // Electric amber corner strobe bars snapping outward on beats
+                        let arm = 8.0 + 6.0 * bass_glow.min(1.0);
+                        let pad = (corner_r * 0.36).max(4.5);
+                        let st_br = self.brush(rgb_a(c2, (0.92 * max_glow).min(0.99)));
+                        let x0 = gx + pad;
+                        let x1 = gx + gw - pad;
+                        let y0 = pad;
+                        let y1 = gh - pad;
+                        self.d2d_ctx.DrawLine(pt(x0, y0), pt(x0 + arm, y0), st_br, 2.0, None);
+                        self.d2d_ctx.DrawLine(pt(x1 - arm, y0), pt(x1, y0), st_br, 2.0, None);
+                        self.d2d_ctx.DrawLine(pt(x0, y1), pt(x0 + arm, y1), st_br, 2.0, None);
+                        self.d2d_ctx.DrawLine(pt(x1 - arm, y1), pt(x1, y1), st_br, 2.0, None);
+                    }
+                    BgStyle::YamatoRift => {
+                        // DMC5 Vergil cold ice-blue <-> royal-violet rift border + Judgment Cut diagonal corner slashes
+                        let vg_stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, (0.96 * bass_glow).min(0.99)) },
+                            D2D1_GRADIENT_STOP { position: 0.50, color: rgba(0.92, 0.98, 1.0, (0.58 * max_glow).min(0.84)) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, (0.95 * treb_glow).min(0.99)) },
+                        ];
+                        if let Ok(vbr) = self.create_linear_brush(pt(gx, 0.0), pt(gx + gw, gh), &vg_stops) {
+                            self.d2d_ctx.DrawRoundedRectangle(&outer_rr, &vbr, 1.65 + 1.45 * max_glow.min(1.0), None);
+                        }
+                        let pad = (corner_r * 0.42).max(5.5);
+                        let sl = 8.0 + 6.0 * treb_glow.min(1.0);
+                        let cbr = self.brush(rgb_a(c1, (0.86 * max_glow).min(0.96)));
+                        let sbr = self.brush(rgba(0.94, 0.99, 1.0, (0.92 * max_glow).min(0.98)));
+                        self.d2d_ctx.DrawLine(pt(gx + pad, pad + sl), pt(gx + pad + sl, pad), cbr, 2.2, None);
+                        self.d2d_ctx.DrawLine(pt(gx + pad, pad + sl), pt(gx + pad + sl, pad), sbr, 0.9, None);
+                        self.d2d_ctx.DrawLine(pt(gx + gw - pad - sl, gh - pad), pt(gx + gw - pad, gh - pad - sl), cbr, 2.2, None);
+                        self.d2d_ctx.DrawLine(pt(gx + gw - pad - sl, gh - pad), pt(gx + gw - pad, gh - pad - sl), sbr, 0.9, None);
+                    }
+                    BgStyle::RebellionHell => {
+                        // DMC5 Dante molten crimson <-> magma-orange Devil Trigger blaze + Royal Guard corner flares
+                        let dn_stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, (0.98 * bass_glow).min(0.99)) },
+                            D2D1_GRADIENT_STOP { position: 0.52, color: rgb_a(c2, (0.94 * max_glow).min(0.99)) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c1, (0.96 * treb_glow).min(0.99)) },
+                        ];
+                        if let Ok(dbr) = self.create_linear_brush(pt(gx, gh), pt(gx + gw, 0.0), &dn_stops) {
+                            self.d2d_ctx.DrawRoundedRectangle(&outer_rr, &dbr, 1.70 + 1.55 * max_glow.min(1.0), None);
+                        }
+                        let pad = (corner_r * 0.42).max(5.5);
+                        let rad = 2.2 + 2.0 * bass_glow.min(1.0);
+                        let ebr = self.brush(rgb_a(c2, (0.94 * max_glow).min(0.99)));
+                        let wbr = self.brush(rgba(1.0, 0.95, 0.80, (0.88 * max_glow).min(0.96)));
+                        for &(ex, ey) in &[
+                            (gx + pad, pad),
+                            (gx + gw - pad, pad),
+                            (gx + pad, gh - pad),
+                            (gx + gw - pad, gh - pad),
+                        ] {
+                            self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(ex, ey), radiusX: rad, radiusY: rad }, ebr);
+                            self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(ex, ey), radiusX: rad * 0.45, radiusY: rad * 0.45 }, wbr);
                         }
                     }
                     BgStyle::VintageDeck => {

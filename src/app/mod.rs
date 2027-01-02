@@ -7,6 +7,7 @@ use crate::config::{set_autostart, PillSize, ReactiveLevel};
 use crate::renderer::GlassRenderer;
 use crate::smtc::{MediaCommand, MediaState, SmtcController};
 use crate::theme::ThemeId;
+use crate::theme_editor::{self, EditorEvent};
 use crate::tray::TrayHandles;
 use crate::ui_layout::{compute_layout, hit_test, ChipId, DragSlider, HitTarget, UiMode, UiState};
 use crate::win_glass;
@@ -25,6 +26,7 @@ pub(crate) const WM_APP_HOTKEY: u32 = WM_APP + 3;
 pub(crate) const WM_APP_TRAY_TOGGLE: u32 = WM_APP + 4;
 pub(crate) const WM_APP_TRAY_MENU: u32 = WM_APP + 5;
 pub(crate) const WM_APP_SHOW_EXISTING: u32 = WM_APP + 6;
+pub(crate) const WM_APP_EDITOR: u32 = WM_APP + 7;
 
 // Win32 Timers
 pub(crate) const TIMER_HOVER_ENTER: usize = 1;
@@ -38,6 +40,7 @@ pub(crate) struct Mailbox {
     pub audio: Option<AudioState>,
     pub hotkeys: Vec<i32>,
     pub menu_ids: Vec<String>,
+    pub editor_events: Vec<EditorEvent>,
 }
 
 pub(crate) struct App {
@@ -477,15 +480,17 @@ impl App {
             win_glass::apply_backdrop_blur(
                 self.hwnd,
                 self.ui.uses_dwm_acrylic(),
-                self.ui.cfg.theme.palette().acrylic_tint,
+                self.ui.active_base_palette().acrylic_tint,
             );
             self.sync_audio_capture_state();
             self.sync_ghost_controls_window();
             self.render_now();
         } else {
+            self.renderer.release_backdrop_capture();
             self.sync_ghost_controls_window();
             self.sync_audio_capture_state();
             self.sync_anim_timer();
+            win_glass::trim_working_set();
         }
     }
 
@@ -565,12 +570,18 @@ impl App {
         self.render_now();
     }
 
-    pub(crate) fn apply_theme(&mut self, theme: ThemeId) {
-        let prev_acrylic = self.ui.uses_dwm_acrylic();
-        self.ui.cfg.theme = theme;
-        self.ui.cfg.light_glass = theme.is_light();
-        self.ui.cfg.save();
-        let pal = theme.palette();
+    pub(crate) fn open_theme_editor(&mut self) {
+        theme_editor::open_or_focus(
+            self.hwnd,
+            self.mailbox.clone(),
+            self.ui.cfg.custom_themes.clone(),
+            self.ui.cfg.active_custom_theme,
+            self.ui.cfg.theme,
+        );
+    }
+
+    fn refresh_active_theme_visuals(&mut self, prev_acrylic: bool) {
+        let pal = self.ui.active_base_palette();
         let now_acrylic = self.ui.uses_dwm_acrylic();
         win_glass::apply_backdrop_blur(self.hwnd, now_acrylic, pal.acrylic_tint);
         if prev_acrylic != now_acrylic {
@@ -579,10 +590,49 @@ impl App {
         if !self.ui.cfg.tint_level.is_enabled() {
             self.ui.set_target_palette(pal.accent1, pal.accent2);
         }
-        for (id, item) in &self.tray.theme_items {
-            item.set_checked(*id == theme);
-        }
+    }
+
+    pub(crate) fn apply_theme(&mut self, theme: ThemeId) {
+        let prev_acrylic = self.ui.uses_dwm_acrylic();
+        self.ui.editor_preview = None;
+        self.ui.cfg.active_custom_theme = None;
+        self.ui.cfg.theme = theme;
+        self.ui.cfg.light_glass = theme.is_light();
+        self.ui.cfg.save();
+        self.refresh_active_theme_visuals(prev_acrylic);
+        self.tray.sync_themes(
+            self.ui.cfg.theme,
+            &self.ui.cfg.custom_themes,
+            self.ui.cfg.active_custom_theme,
+        );
+        theme_editor::sync_if_open(
+            &self.ui.cfg.custom_themes,
+            self.ui.cfg.active_custom_theme,
+        );
         self.ui.show_toast(format!("Tema: {}", theme.label()));
+        self.render_now();
+    }
+
+    pub(crate) fn apply_custom_theme(&mut self, idx: usize) {
+        let Some(mix) = self.ui.cfg.custom_themes.get(idx).cloned() else {
+            return;
+        };
+        let prev_acrylic = self.ui.uses_dwm_acrylic();
+        self.ui.editor_preview = None;
+        self.ui.cfg.active_custom_theme = Some(idx);
+        self.ui.cfg.light_glass = mix.is_light();
+        self.ui.cfg.save();
+        self.refresh_active_theme_visuals(prev_acrylic);
+        self.tray.sync_themes(
+            self.ui.cfg.theme,
+            &self.ui.cfg.custom_themes,
+            self.ui.cfg.active_custom_theme,
+        );
+        theme_editor::sync_if_open(
+            &self.ui.cfg.custom_themes,
+            self.ui.cfg.active_custom_theme,
+        );
+        self.ui.show_toast(format!("Mix: {}", mix.name));
         self.render_now();
     }
 
@@ -624,7 +674,7 @@ impl App {
                 win_glass::apply_backdrop_blur(
                     self.hwnd,
                     self.ui.uses_dwm_acrylic(),
-                    self.ui.cfg.theme.palette().acrylic_tint,
+                    self.ui.active_base_palette().acrylic_tint,
                 );
                 self.resize_surface_to(self.ui.mode);
             }
@@ -716,7 +766,7 @@ impl App {
                     win_glass::apply_backdrop_blur(
                         self.hwnd,
                         now_acrylic,
-                        self.ui.cfg.theme.palette().acrylic_tint,
+                        self.ui.active_base_palette().acrylic_tint,
                     );
                     self.resize_surface_to(self.ui.mode);
                 }
@@ -759,13 +809,13 @@ impl App {
             WM_APP_MEDIA => {
                 let next = self.mailbox.lock().ok().and_then(|mut m| m.media.take());
                 if let Some(state) = next {
-                    if let Some((c1, c2)) = self
+                    if let Some(cover_pal) = self
                         .renderer
-                        .update_artwork(&state.track_key, state.artwork_bytes.as_deref())
+                        .update_artwork(&state.track_key, state.artwork_bytes.as_ref())
                     {
-                        self.ui.set_target_palette(c1, c2);
-                    } else if !state.connected || state.artwork_bytes.is_none() {
-                        let pal = self.ui.cfg.theme.palette();
+                        self.ui.set_target_cover_palette(cover_pal);
+                    } else if !state.connected || !self.renderer.has_artwork() {
+                        let pal = self.ui.active_base_palette();
                         self.ui.set_target_palette(pal.accent1, pal.accent2);
                     }
                     if state.track_key != self.ui.media.track_key {
@@ -845,13 +895,19 @@ impl App {
                         }
                         "high_fps" => self.handle_chip(ChipId::HighFps),
                         "pill_controls" => self.handle_chip(ChipId::PillControls),
+                        "open_theme_editor" => self.open_theme_editor(),
                         "quit" => unsafe {
+                            theme_editor::close_if_open();
                             PostQuitMessage(0);
                         },
                         other => {
                             if let Some(key) = other.strip_prefix("theme:") {
                                 if let Some(theme) = ThemeId::from_config_key(key) {
                                     self.apply_theme(theme);
+                                }
+                            } else if let Some(idx_str) = other.strip_prefix("custom_theme:") {
+                                if let Ok(idx) = idx_str.parse::<usize>() {
+                                    self.apply_custom_theme(idx);
                                 }
                             } else if let Some(key) = other.strip_prefix("size:") {
                                 if let Some(sz) = PillSize::from_config_key(key) {
@@ -862,6 +918,70 @@ impl App {
                                     self.apply_reactive_level(lv);
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            WM_APP_EDITOR => {
+                let events: Vec<EditorEvent> = self
+                    .mailbox
+                    .lock()
+                    .map(|mut m| std::mem::take(&mut m.editor_events))
+                    .unwrap_or_default();
+                for ev in events {
+                    match ev {
+                        EditorEvent::Preview(mix) => {
+                            let prev_acrylic = self.ui.uses_dwm_acrylic();
+                            self.ui.editor_preview = Some(mix);
+                            self.refresh_active_theme_visuals(prev_acrylic);
+                            self.render_now();
+                        }
+                        EditorEvent::SaveAndApply { index, theme } => {
+                            let idx = match index {
+                                Some(i) if i < self.ui.cfg.custom_themes.len() => {
+                                    self.ui.cfg.custom_themes[i] = theme;
+                                    i
+                                }
+                                _ => {
+                                    self.ui.cfg.custom_themes.push(theme);
+                                    self.ui.cfg.custom_themes.len() - 1
+                                }
+                            };
+                            self.apply_custom_theme(idx);
+                        }
+                        EditorEvent::Delete(idx) => {
+                            if idx < self.ui.cfg.custom_themes.len() {
+                                let prev_acrylic = self.ui.uses_dwm_acrylic();
+                                self.ui.cfg.custom_themes.remove(idx);
+                                if self.ui.cfg.active_custom_theme == Some(idx) {
+                                    self.ui.cfg.active_custom_theme = None;
+                                } else if let Some(a) = self.ui.cfg.active_custom_theme {
+                                    if a > idx {
+                                        self.ui.cfg.active_custom_theme = Some(a - 1);
+                                    }
+                                }
+                                self.ui.cfg.save();
+                                self.refresh_active_theme_visuals(prev_acrylic);
+                                self.tray.sync_themes(
+                                    self.ui.cfg.theme,
+                                    &self.ui.cfg.custom_themes,
+                                    self.ui.cfg.active_custom_theme,
+                                );
+                                self.ui.show_toast("Mix eliminado");
+                                self.render_now();
+                            }
+                        }
+                        EditorEvent::ApplyBuiltIn(id) => {
+                            self.apply_theme(id);
+                        }
+                        EditorEvent::Closed => {
+                            if self.ui.editor_preview.is_some() {
+                                let prev_acrylic = self.ui.uses_dwm_acrylic();
+                                self.ui.editor_preview = None;
+                                self.refresh_active_theme_visuals(prev_acrylic);
+                                self.render_now();
+                            }
+                            win_glass::trim_working_set();
                         }
                     }
                 }

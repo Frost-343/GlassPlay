@@ -1,4 +1,5 @@
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::core::PCWSTR;
@@ -18,7 +19,7 @@ const WINDOWS_TO_UNIX_EPOCH_SECS: u64 = 11_644_473_600;
 /// Hold the current track briefly while browsers (e.g. YouTube Music web) drop/reset SMTC between songs.
 const IDLE_GRACE: Duration = Duration::from_millis(3200);
 /// Keep polling the thumbnail briefly after a track change so delayed web artwork updates apply.
-const ART_REFRESH_WINDOW: Duration = Duration::from_millis(1800);
+const ART_REFRESH_WINDOW: Duration = Duration::from_millis(2400);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MediaState {
@@ -31,8 +32,8 @@ pub struct MediaState {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub track_key: String,
-    /// Raw encoded image bytes (JPEG/PNG/WebP) decoded natively by WIC when track changes.
-    pub artwork_bytes: Option<Vec<u8>>,
+    /// Raw encoded image bytes (JPEG/PNG/WebP) shared via Arc (O(1) clone across polls) and decoded natively by WIC when track changes.
+    pub artwork_bytes: Option<Arc<[u8]>>,
 }
 
 impl Default for MediaState {
@@ -85,7 +86,7 @@ impl SmtcController {
 
             let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
             let mut cached_track_key = String::new();
-            let mut cached_artwork: Option<Vec<u8>> = None;
+            let mut cached_artwork: Option<Arc<[u8]>> = None;
             let mut artwork_rev: u64 = 0;
             let mut last_emitted_art_rev: u64 = 0;
             let mut art_refresh_until: Option<Instant> = None;
@@ -102,12 +103,13 @@ impl SmtcController {
                 }
 
                 let now = Instant::now();
-                let fast_poll = idle_since.is_some()
-                    || art_refresh_until.is_some_and(|until| now < until);
-                let timeout = if fast_poll {
-                    Duration::from_millis(200)
+                let art_fast = art_refresh_until.is_some_and(|until| now < until);
+                let timeout = if art_fast {
+                    Duration::from_millis(75)
+                } else if idle_since.is_some() {
+                    Duration::from_millis(160)
                 } else {
-                    Duration::from_millis(650)
+                    Duration::from_millis(320)
                 };
 
                 match rx.recv_timeout(timeout) {
@@ -115,11 +117,16 @@ impl SmtcController {
                         let sticky_id = last_playing_app_id
                             .as_ref()
                             .and_then(|(id, ts)| (ts.elapsed() < IDLE_GRACE).then_some(id.as_str()));
+                        let mut skip_cmd = matches!(cmd, MediaCommand::Next | MediaCommand::Prev);
                         handle_command(&manager, cmd, sticky_id);
                         while let Ok(more) = rx.try_recv() {
+                            skip_cmd |= matches!(more, MediaCommand::Next | MediaCommand::Prev);
                             handle_command(&manager, more, sticky_id);
                         }
-                        thread::sleep(Duration::from_millis(60));
+                        if skip_cmd {
+                            art_refresh_until = Some(Instant::now() + ART_REFRESH_WINDOW);
+                        }
+                        thread::sleep(Duration::from_millis(35));
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -340,7 +347,7 @@ fn poll_spotify_state(
     manager: Option<&GlobalSystemMediaTransportControlsSessionManager>,
     sticky_app_id: Option<&str>,
     cached_track_key: &mut String,
-    cached_artwork: &mut Option<Vec<u8>>,
+    cached_artwork: &mut Option<Arc<[u8]>>,
     artwork_rev: &mut u64,
     art_refresh_until: &mut Option<Instant>,
     art_pending_clear: &mut bool,
@@ -407,9 +414,11 @@ fn poll_spotify_state(
             match art {
                 Some(bytes) => {
                     if cached_artwork.as_deref() != Some(bytes.as_slice()) {
-                        *cached_artwork = Some(bytes);
+                        *cached_artwork = Some(Arc::from(bytes));
                         *artwork_rev = artwork_rev.wrapping_add(1);
                         *art_pending_clear = false;
+                        // New cover arrived: stop fast-polling immediately
+                        *art_refresh_until = None;
                     } else if *art_pending_clear && window_done {
                         *art_pending_clear = false;
                     }

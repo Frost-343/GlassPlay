@@ -352,16 +352,17 @@ impl App {
         let (surf_w, surf_h) = self.ui.desired_surface_size(self.ui.mode);
         let new_phys_w = (surf_w * scale).round() as i32;
         let new_phys_h = (surf_h * scale).round() as i32;
-        let new_x = if resize_left {
+        let raw_x = if resize_left {
             start_win_x + (start_win_w - new_phys_w)
         } else {
             start_win_x
         };
-        let new_y = if resize_top {
+        let raw_y = if resize_top {
             start_win_y + (start_win_h - new_phys_h)
         } else {
             start_win_y
         };
+        let (new_x, new_y) = self.clamp_with_surface_w(raw_x, raw_y, surf_w, self.ui.mode);
 
         win_glass::flush_dwm();
         self.renderer

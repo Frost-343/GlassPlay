@@ -1,4 +1,6 @@
-use super::primitives::{d2d_rect, pt, rgb_a, rgba, rgba_arr, rounded_rect, surface_alpha};
+use super::primitives::{
+    d2d_rect, format_pct_stack, pt, rgb_a, rgba, rgba_arr, rounded_rect, surface_alpha,
+};
 use super::GlassRenderer;
 use crate::theme::{BgStyle, ThemePalette};
 use crate::ui_layout::{lerp, smoothstep, ChipId, HitTarget, Layout, RectF, SettingsTab, UiState};
@@ -21,8 +23,8 @@ impl GlassRenderer {
             );
         }
 
-        let fmts = self.fmts(ui.cfg.theme);
-        let design = ui.cfg.theme.design();
+        let fmts = self.fmts(ui);
+        let design = ui.active_design();
         let accent = ui.effective_accent();
 
         // Segmented tab bar (Ajustes | Temas)
@@ -84,6 +86,46 @@ impl GlassRenderer {
             };
             self.draw_text(label, rect, &fmts.chip, fg, false);
         }
+        // "Editor ✦" action pill on the tab bar (opens separate native Theme Editor window)
+        {
+            let custom_active = ui.active_custom().is_some();
+            let hov = ui.hover_amount(HitTarget::OpenThemeEditor);
+            let rr = rounded_rect(layout.tab_editor, inner_r);
+            unsafe {
+                if custom_active {
+                    let c2 = ui.effective_palette().1;
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rr,
+                        self.brush(rgb_a(c2, lerp(0.28, 0.44, hov))),
+                    );
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &rr,
+                        self.brush(rgb_a(c2, 0.88)),
+                        1.1,
+                        None,
+                    );
+                } else if hov > 0.01 {
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rr,
+                        self.brush(rgb_a(accent, 0.24 * hov)),
+                    );
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &rr,
+                        self.brush(rgb_a(accent, 0.65 * hov)),
+                        0.95,
+                        None,
+                    );
+                }
+            }
+            let ed_fg = if custom_active {
+                rgba(1.0, 1.0, 1.0, 0.99)
+            } else if hov > 0.25 {
+                text_main
+            } else {
+                rgb_a(accent, 0.92)
+            };
+            self.draw_text("Editor ✦", layout.tab_editor, &fmts.chip, ed_fg, false);
+        }
 
         match ui.settings_tab {
             SettingsTab::General => {
@@ -97,9 +139,10 @@ impl GlassRenderer {
                 );
                 let op_ratio = ((ui.cfg.opacity - 0.10) / (0.95 - 0.10)).clamp(0.0, 1.0);
                 self.draw_slider(layout.opacity_slider_hit, op_ratio, &pal, ui.op_hover_t);
-                let op_str = format!("{}%", (ui.cfg.opacity * 100.0).round() as i32);
+                let mut op_buf = [0u8; 8];
+                let op_str = format_pct_stack((ui.cfg.opacity * 100.0).round() as i32, &mut op_buf);
                 self.draw_text(
-                    &op_str,
+                    op_str,
                     layout.opacity_val,
                     &fmts.small_right,
                     text_sub,
@@ -159,9 +202,9 @@ impl GlassRenderer {
                 }
             }
             SettingsTab::Themes => {
-                // 21 Theme Chips with swatch dots
+                // 26 Theme Chips with swatch dots (4x7 grid)
                 for tchip in &layout.theme_chips {
-                    let active = ui.cfg.theme == tchip.id;
+                    let active = ui.active_custom().is_none() && ui.cfg.theme == tchip.id;
                     let tp = tchip.id.palette();
                     let hov = ui.hover_amount(HitTarget::Theme(tchip.id));
                     let lifted = RectF::new(
@@ -235,9 +278,9 @@ impl GlassRenderer {
             }
         }
 
-        // Corner watermark — visible ONLY in Settings drawer
+        // Corner watermark — visible ONLY in Settings drawer (zero per-frame heap allocs)
         let wm_col = rgba_arr(pal.wm_col);
-        let wm_text = format!("Frost_343 · v{}", env!("CARGO_PKG_VERSION"));
+        const WM_TEXT: &str = concat!("Frost_343 · v", env!("CARGO_PKG_VERSION"));
         self.draw_text(
             "Ctrl+Alt+S / G",
             layout.wm_left,
@@ -245,7 +288,7 @@ impl GlassRenderer {
             wm_col,
             false,
         );
-        self.draw_text(&wm_text, layout.wm_right, &fmts.wm_right, wm_col, false);
+        self.draw_text(WM_TEXT, layout.wm_right, &fmts.wm_right, wm_col, false);
     }
 
     pub(super) fn draw_toast(&self, glass: RectF, text: &str, alpha: f32, ui: &UiState, pal: &ThemePalette) {
@@ -253,7 +296,7 @@ impl GlassRenderer {
         let dy = (1.0 - ease) * 5.0;
         let is_vol = text.starts_with("Vol ") || text == "Silencio";
         let th = if is_vol { 25.0 } else { 22.0 };
-        let fmts = self.fmts(ui.cfg.theme);
+        let fmts = self.fmts(ui);
         let tw = (self.measure_text_width(text, &fmts.toast) + 30.0)
             .clamp(66.0, 176.0)
             .min((glass.w - 16.0).max(56.0));
@@ -264,7 +307,7 @@ impl GlassRenderer {
             (glass.h - th) * 0.5 + dy * 0.4
         };
         let rect = RectF::new(x, y, tw, th);
-        let design = ui.cfg.theme.design();
+        let design = ui.active_design();
         let c1 = ui.effective_accent();
         let rad = design.chip_radius.min(th * 0.5);
         let rr = rounded_rect(rect, rad);

@@ -424,3 +424,23 @@ where
         let _ = UnregisterHotKey(HWND::default(), HOTKEY_TOGGLE_CLICK_THROUGH);
     });
 }
+
+/// Hints Windows to trim idle/transient pages (e.g. GPU shader JIT scratch buffers or closed editor pages)
+/// from the process working set without hurting active frame latency.
+pub fn trim_working_set() {
+    type EmptyWorkingSetFn = unsafe extern "system" fn(HANDLE) -> BOOL;
+    static FN: OnceLock<Option<EmptyWorkingSetFn>> = OnceLock::new();
+    let f = *FN.get_or_init(|| unsafe {
+        let k32 = GetModuleHandleW(w!("kernel32.dll")).ok()?;
+        let proc = GetProcAddress(k32, PCSTR(c"K32EmptyWorkingSet".as_ptr().cast()))?;
+        Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            EmptyWorkingSetFn,
+        >(proc))
+    });
+    if let Some(empty_ws) = f {
+        unsafe {
+            let _ = empty_ws(windows::Win32::System::Threading::GetCurrentProcess());
+        }
+    }
+}

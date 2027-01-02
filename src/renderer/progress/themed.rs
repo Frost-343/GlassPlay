@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE;
 impl GlassRenderer {
     pub(super) unsafe fn draw_themed_progress(&self, layout: &Layout, ui: &UiState, p: ProgCtx) {
         let (ratio, ph, c1, c2, track_bg) = (p.ratio, p.ph, p.c1, p.c2, p.track_bg);
-        match ui.cfg.theme.design().progress {
+        match ui.active_design().progress {
                 ProgressStyle::OrnateRail => {
                     let rail_h = lerp(3.0, 4.5, ph);
                     let cy = layout.progress_hit.y + layout.progress_hit.h * 0.5;
@@ -727,7 +727,7 @@ impl GlassRenderer {
                         let mut nx = fill_rect.x + 3.5;
                         while nx + 5.0 < fill_rect.right() - 2.0 {
                             let nw = (step - 3.2).min(fill_rect.right() - nx - 2.0);
-                            let lane_hi = (ni % 3 == 0) || (ni % 5 == 2);
+                            let lane_hi = ni.is_multiple_of(3) || (ni % 5 == 2);
                             let ny = if lane_hi {
                                 fill_rect.y + 1.0
                             } else {
@@ -805,6 +805,316 @@ impl GlassRenderer {
                         &D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.75, radiusY: 1.75 },
                         gbr,
                     );
+                }
+                ProgressStyle::UtauWave => {
+                    // Kasane Teto: Brass-Framed Velvet Ribbon with Spiral Threading + Pointed Drill-Cone Playhead
+                    let rail_h = lerp(6.0, 7.6, ph);
+                    let cy = layout.progress_hit.y + layout.progress_hit.h * 0.5;
+                    let rail_rect = RectF::new(
+                        layout.progress_rail.x,
+                        cy - rail_h * 0.5,
+                        layout.progress_rail.w,
+                        rail_h,
+                    );
+                    let t_now = ui.anim_epoch.elapsed().as_secs_f32();
+                    let rx_b = ui.audio_beat * ui.reactive_intensity();
+
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(rail_rect, rail_h * 0.5),
+                        self.brush(track_bg),
+                    );
+                    // Brass-gold outer rail frame with delicate stitch ticks
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &rounded_rect(rail_rect, rail_h * 0.5),
+                        self.brush(rgb_a(c2, 0.52)),
+                        1.0,
+                        None,
+                    );
+
+                    if ratio > 0.002 {
+                        let fill_w = (rail_rect.w * ratio).max(rail_h);
+                        let fill_rect = RectF::new(rail_rect.x, rail_rect.y, fill_w, rail_h);
+                        let stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.98) },
+                            D2D1_GRADIENT_STOP { position: 0.75, color: rgb_a(c1.lerp(c2, 0.25), 0.98) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                        ];
+                        if let Ok(lin) = self.create_linear_brush(
+                            pt(fill_rect.x, fill_rect.y),
+                            pt(fill_rect.right(), fill_rect.y),
+                            &stops,
+                        ) {
+                            self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill_rect, rail_h * 0.5), &lin);
+                        }
+                        // Animated diagonal corkscrew thread lines scrolling gently along the played crimson ribbon
+                        let step = 9.5f32;
+                        let scroll = if ui.media.playing { (t_now * 26.0) % step } else { 0.0 };
+                        let th_br = self.brush(rgba(1.0, 0.92, 0.78, 0.36));
+                        let mut sx = fill_rect.x + 2.0 + scroll;
+                        while sx + 3.0 < fill_rect.right() - 2.0 {
+                            self.d2d_ctx.DrawLine(
+                                pt(sx, fill_rect.bottom() - 1.0),
+                                pt(sx + 3.2, fill_rect.y + 1.0),
+                                th_br,
+                                1.1,
+                                None,
+                            );
+                            sx += step;
+                        }
+                    }
+
+                    // Iconic pointed conical Drill-Bit Playhead pointing right (crimson cone + diagonal gold spiral threads!)
+                    let tx = rail_rect.x + rail_rect.w * ratio;
+                    let dr = lerp(5.0, 6.2, ph) + (1.1 * rx_b).min(1.6);
+                    self.d2d_ctx.FillEllipse(
+                        &D2D1_ELLIPSE { point: pt(tx, cy), radiusX: dr + 3.2 + 1.6 * rx_b, radiusY: dr + 2.8 + 1.4 * rx_b },
+                        self.brush(rgb_a(c2, (0.24 + 0.24 * rx_b).min(0.54))),
+                    );
+                    let tip_x = tx + dr * 1.45;
+                    let base_x = tx - dr * 0.85;
+                    // Crimson drill cone body
+                    self.fill_triangle(
+                        &self.d2d_ctx,
+                        pt(base_x, cy - dr * 0.88),
+                        pt(tip_x, cy),
+                        pt(base_x, cy + dr * 0.88),
+                        self.brush(rgb_a(c1, 0.99)),
+                    );
+                    // Diagonal gold spiral grooves wrapped across the drill cone
+                    let gbr = self.brush(rgb_a(c2, 0.98));
+                    self.d2d_ctx.DrawLine(pt(base_x + 0.4, cy - dr * 0.72), pt(base_x + 0.4, cy + dr * 0.72), gbr, 1.35, Some(&self.round_stroke));
+                    self.d2d_ctx.DrawLine(pt(tx - dr * 0.25, cy - dr * 0.56), pt(tx + dr * 0.15, cy + dr * 0.50), gbr, 1.25, Some(&self.round_stroke));
+                    self.d2d_ctx.DrawLine(pt(tx + dr * 0.40, cy - dr * 0.34), pt(tx + dr * 0.72, cy + dr * 0.28), gbr, 1.15, Some(&self.round_stroke));
+                    self.d2d_ctx.FillEllipse(
+                        &D2D1_ELLIPSE { point: pt(tip_x - 0.8, cy), radiusX: 1.2, radiusY: 1.2 },
+                        self.brush(rgba(1.0, 0.96, 0.88, 0.98)),
+                    );
+                }
+                ProgressStyle::NeruBeep => {
+                    // Akita Neru: Discrete 18-Cell Retro Keitai LCD Progress Meter (sharp blocks, pulsing amber cursor)
+                    let rail_h = lerp(7.0, 8.8, ph);
+                    let cy = layout.progress_hit.y + layout.progress_hit.h * 0.5;
+                    let rail_rect = RectF::new(
+                        layout.progress_rail.x,
+                        cy - rail_h * 0.5,
+                        layout.progress_rail.w,
+                        rail_h,
+                    );
+                    let t_now = ui.anim_epoch.elapsed().as_secs_f32();
+                    let rx_b = ui.audio_beat * ui.reactive_intensity();
+
+                    // Sharp dark Keitai LCD bezel frame
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(rail_rect, 2.0),
+                        self.brush(rgba(0.04, 0.05, 0.04, 0.88)),
+                    );
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &rounded_rect(rail_rect, 2.0),
+                        self.brush(rgb_a(c1, 0.58)),
+                        1.0,
+                        None,
+                    );
+
+                    // 18 discrete LCD blocks
+                    let cells = 18usize;
+                    let pad = 2.0f32;
+                    let gap = 2.0f32;
+                    let inner_w = (rail_rect.w - pad * 2.0).max(20.0);
+                    let cell_w = ((inner_w - gap * (cells as f32 - 1.0)) / cells as f32).max(2.0);
+                    let cell_h = (rail_h - pad * 2.0).max(2.5);
+                    let exact_pos = ratio * cells as f32;
+                    let active_idx = (exact_pos.floor() as usize).min(cells - 1);
+                    let blink = if ui.media.playing {
+                        0.72 + 0.28 * (t_now * 6.0).sin().abs()
+                    } else {
+                        0.95
+                    };
+
+                    for i in 0..cells {
+                        let cx_cell = rail_rect.x + pad + i as f32 * (cell_w + gap);
+                        let cr = RectF::new(cx_cell, rail_rect.y + pad, cell_w, cell_h);
+                        let col = if (i as f32) + 1.0 <= exact_pos {
+                            rgb_a(c1, 0.96)
+                        } else if i == active_idx && ratio > 0.002 {
+                            rgb_a(c2, (blink + rx_b * 0.25).min(1.0))
+                        } else {
+                            rgb_a(c1, 0.12)
+                        };
+                        self.d2d_ctx.FillRectangle(&d2d_rect(cr), self.brush(col));
+                    }
+
+                    // Crisp glowing amber cursor bracket over the active LCD cell
+                    let tx = (rail_rect.x + rail_rect.w * ratio)
+                        .clamp(rail_rect.x + 2.0, rail_rect.right() - 2.0);
+                    let ch = rail_h * 0.5 + 2.4 + (1.2 * rx_b).min(1.8);
+                    self.d2d_ctx.FillRectangle(
+                        &d2d_rect(RectF::new(tx - 1.6, cy - ch, 3.2, ch * 2.0)),
+                        self.brush(rgb_a(c2, 0.98)),
+                    );
+                    self.d2d_ctx.FillRectangle(
+                        &d2d_rect(RectF::new(tx - 0.7, cy - ch + 1.2, 1.4, (ch * 2.0 - 2.4).max(2.0))),
+                        self.brush(rgba(1.0, 0.99, 0.90, 0.98)),
+                    );
+                }
+                ProgressStyle::JudgmentCut => {
+                    // DMC5 Vergil: Unsheathing Yamato Katana Bar (Gold Tsuba Guard + Habaki -> 3D Forged Blade w/ Hamon -> Saya Scabbard w/ Sageo -> Dimensional Judgment Cut Playhead)
+                    let rail_h = lerp(6.0, 7.6, ph);
+                    let cy = layout.progress_hit.y + layout.progress_hit.h * 0.5;
+                    let rail_rect = RectF::new(
+                        layout.progress_rail.x,
+                        cy - rail_h * 0.5,
+                        layout.progress_rail.w,
+                        rail_h,
+                    );
+                    let t_now = ui.anim_epoch.elapsed().as_secs_f32();
+                    let rx_b = ui.audio_beat * ui.reactive_intensity();
+                    let gold_br = self.brush(rgba(0.94, 0.81, 0.44, 0.96));
+
+                    // Lacquered dark indigo Saya scabbard channel
+                    self.d2d_ctx.FillRoundedRectangle(&rounded_rect(rail_rect, 2.0), self.brush(track_bg));
+                    // 3 subtle Concentration-tier graduation ticks along scabbard track (25% / 50% / 75%)
+                    let tick_br = self.brush(rgba(0.84, 0.94, 1.0, 0.28));
+                    for &tf in &[0.25f32, 0.50, 0.75] {
+                        let gx_t = rail_rect.x + rail_rect.w * tf;
+                        self.d2d_ctx.DrawLine(pt(gx_t, rail_rect.y + 0.8), pt(gx_t, rail_rect.bottom() - 0.8), tick_br, 0.85, None);
+                    }
+                    // Subtle antique-gold Kojiri end-cap at right tip of scabbard
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(RectF::new(rail_rect.right() - 4.0, rail_rect.y + 0.3, 4.0, rail_h - 0.6), 1.0),
+                        self.brush(rgba(0.93, 0.80, 0.44, 0.55)),
+                    );
+                    self.d2d_ctx.DrawRoundedRectangle(&rounded_rect(rail_rect, 2.0), self.brush(rgb_a(c1, 0.60)), 1.0, None);
+
+                    if ratio > 0.002 {
+                        let fill_w = (rail_rect.w * ratio).max(rail_h);
+                        let fill_rect = RectF::new(rail_rect.x, rail_rect.y, fill_w, rail_h);
+                        let stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.98) },
+                            D2D1_GRADIENT_STOP { position: 0.50, color: rgba(0.86, 0.96, 1.0, 0.99) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                        ];
+                        if let Ok(lin) = self.create_linear_brush(pt(fill_rect.x, fill_rect.y), pt(fill_rect.right(), fill_rect.y), &stops) {
+                            self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill_rect, 2.0), &lin);
+                        }
+                        // Lower katana ha shadow + subtle hamon temper wave shimmer + mirror-steel shinogi ridge
+                        self.d2d_ctx.DrawLine(
+                            pt(fill_rect.x + 3.0, fill_rect.bottom() - 1.0),
+                            pt(fill_rect.right() - 1.5, fill_rect.bottom() - 1.0),
+                            self.brush(rgba(0.04, 0.10, 0.24, 0.58)),
+                            1.2,
+                            None,
+                        );
+                        self.d2d_ctx.DrawLine(
+                            pt(fill_rect.x + 4.0, fill_rect.y + 1.2),
+                            pt(fill_rect.right() - 1.5, fill_rect.y + 1.2),
+                            self.brush(rgba(0.98, 0.99, 1.0, 0.94)),
+                            1.2,
+                            None,
+                        );
+                        if fill_w > 22.0 {
+                            let hamon_br = self.brush(rgba(0.96, 0.99, 1.0, 0.42));
+                            let mut hx = fill_rect.x + 12.0;
+                            while hx < fill_rect.right() - 6.0 {
+                                self.d2d_ctx.DrawLine(pt(hx, cy + 0.6), pt(hx + 4.0, cy - 0.6), hamon_br, 0.75, None);
+                                hx += 12.0;
+                            }
+                        }
+                        if ui.media.playing && fill_w > 16.0 {
+                            let glint_x = fill_rect.x + ((t_now * 78.0) % fill_w);
+                            self.d2d_ctx.DrawLine(
+                                pt((glint_x - 5.5).max(fill_rect.x), fill_rect.bottom() - 0.7),
+                                pt((glint_x + 5.5).min(fill_rect.right()), fill_rect.y + 0.7),
+                                self.brush(rgba(0.97, 0.99, 1.0, 0.78)),
+                                1.4,
+                                None,
+                            );
+                        }
+                    }
+
+                    // Ornate Antique-Gold Yamato Tsuba Crossguard + Habaki Collar at left blade origin
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(RectF::new(rail_rect.x - 1.6, cy - rail_h * 0.88, 2.4, rail_h * 1.76), 1.0),
+                        gold_br,
+                    );
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(RectF::new(rail_rect.x + 1.0, rail_rect.y - 0.4, 3.4, rail_h + 0.8), 0.9),
+                        self.brush(rgba(0.93, 0.80, 0.44, 0.88)),
+                    );
+
+                    // Dimensional Judgment Cut Slash + 4-Point Katana Glint Star Playhead
+                    let tx = rail_rect.x + rail_rect.w * ratio;
+                    let sr = lerp(6.6, 8.2, ph) + (1.8 * rx_b).min(2.6);
+                    self.d2d_ctx.FillEllipse(
+                        &D2D1_ELLIPSE { point: pt(tx, cy), radiusX: sr + 2.8, radiusY: sr + 2.8 },
+                        self.brush(rgb_a(c1, (0.30 + 0.28 * rx_b).min(0.62))),
+                    );
+                    // Primary tapered diagonal slash "/" in spectral cyan + secondary "\" SDT violet counter-cut + dark void core + white glare
+                    self.d2d_ctx.DrawLine(pt(tx - sr * 0.76, cy + sr * 0.92), pt(tx + sr * 0.76, cy - sr * 0.92), self.brush(rgb_a(c1, 0.99)), 2.7, Some(&self.round_stroke));
+                    self.d2d_ctx.DrawLine(pt(tx - sr * 0.58, cy - sr * 0.50), pt(tx + sr * 0.58, cy + sr * 0.50), self.brush(rgb_a(c2, 0.95)), 1.5, Some(&self.round_stroke));
+                    self.d2d_ctx.DrawLine(pt(tx - sr * 0.64, cy + sr * 0.78), pt(tx + sr * 0.64, cy - sr * 0.78), self.brush(rgba(0.98, 0.99, 1.0, 0.99)), 1.1, Some(&self.round_stroke));
+                    // 4-point crisp white katana sparkle star at playhead center
+                    let star = sr * 0.52;
+                    let wbr = self.brush(rgba(0.98, 0.99, 1.0, 0.99));
+                    self.d2d_ctx.DrawLine(pt(tx - star, cy), pt(tx + star, cy), wbr, 1.0, None);
+                    self.d2d_ctx.DrawLine(pt(tx, cy - star), pt(tx, cy + star), wbr, 1.0, None);
+                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.9, radiusY: 1.9 }, wbr);
+                }
+                ProgressStyle::StyleGauge => {
+                    // DMC5 Dante: Molten Devil Trigger Flame Gauge (crimson -> magma orange) + DSD magma-blade playhead
+                    let rail_h = lerp(6.2, 8.0, ph);
+                    let cy = layout.progress_hit.y + layout.progress_hit.h * 0.5;
+                    let rail_rect = RectF::new(
+                        layout.progress_rail.x,
+                        cy - rail_h * 0.5,
+                        layout.progress_rail.w,
+                        rail_h,
+                    );
+                    let t_now = ui.anim_epoch.elapsed().as_secs_f32();
+                    let rx_b = ui.audio_beat * ui.reactive_intensity();
+
+                    self.d2d_ctx.FillRoundedRectangle(&rounded_rect(rail_rect, 2.5), self.brush(track_bg));
+                    self.d2d_ctx.DrawRoundedRectangle(&rounded_rect(rail_rect, 2.5), self.brush(rgb_a(c1, 0.58)), 1.0, None);
+
+                    if ratio > 0.002 {
+                        let fill_w = (rail_rect.w * ratio).max(rail_h);
+                        let fill_rect = RectF::new(rail_rect.x, rail_rect.y, fill_w, rail_h);
+                        let stops = [
+                            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(c1, 0.98) },
+                            D2D1_GRADIENT_STOP { position: 0.70, color: rgb_a(c1.lerp(c2, 0.45), 0.99) },
+                            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(c2, 0.99) },
+                        ];
+                        if let Ok(lin) = self.create_linear_brush(pt(fill_rect.x, fill_rect.y), pt(fill_rect.right(), fill_rect.y), &stops) {
+                            self.d2d_ctx.FillRoundedRectangle(&rounded_rect(fill_rect, 2.5), &lin);
+                        }
+                        // Glowing molten fissure highlights drifting along the Devil Trigger bar
+                        let step = 13.0f32;
+                        let scroll = if ui.media.playing { (t_now * 34.0) % step } else { 0.0 };
+                        let em_br = self.brush(rgba(1.0, 0.94, 0.76, 0.48));
+                        let mut ex = fill_rect.x + 2.0 + scroll;
+                        while ex + 4.0 < fill_rect.right() - 2.0 {
+                            self.d2d_ctx.FillRoundedRectangle(
+                                &rounded_rect(RectF::new(ex, cy - 0.9, 4.2, 1.8), 0.9),
+                                em_br,
+                            );
+                            ex += step;
+                        }
+                    }
+
+                    // Glowing Devil Sword Dante magma diamond playhead
+                    let tx = rail_rect.x + rail_rect.w * ratio;
+                    let dr = lerp(5.2, 6.6, ph) + (1.5 * rx_b).min(2.2);
+                    self.d2d_ctx.FillEllipse(
+                        &D2D1_ELLIPSE { point: pt(tx, cy), radiusX: dr + 3.6 + 1.8 * rx_b, radiusY: dr + 3.6 + 1.8 * rx_b },
+                        self.brush(rgb_a(c1, (0.30 + 0.28 * rx_b).min(0.62))),
+                    );
+                    let obr = self.brush(rgb_a(c2, 0.99));
+                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - dr), pt(tx + dr * 1.15, cy), pt(tx, cy + dr), obr);
+                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - dr), pt(tx, cy + dr), pt(tx - dr * 1.15, cy), obr);
+                    let idr = dr * 0.58;
+                    let cbr = self.brush(rgb_a(c1, 0.99));
+                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - idr), pt(tx + idr, cy), pt(tx, cy + idr), cbr);
+                    self.fill_triangle(&self.d2d_ctx, pt(tx, cy - idr), pt(tx, cy + idr), pt(tx - idr, cy), cbr);
+                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(tx, cy), radiusX: 1.6, radiusY: 1.6 }, self.brush(rgba(1.0, 0.96, 0.88, 0.98)));
                 }
             _ => {}
         }

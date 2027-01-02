@@ -30,6 +30,10 @@ pub enum ThemeId {
     Prism,
     Mythic,
     Miku,
+    Teto,
+    Neru,
+    Vergil,
+    Dante,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +80,14 @@ pub enum BgStyle {
     MythicCrest,
     /// Hatsune Miku Vocaloid 01 digital concert stage with #39C5BB teal & #E12885 magenta glow, synth grid & 01 emblem
     VocaloidStage,
+    /// Kasane Teto UTAU / SynthV 0401 Chimera crimson-gold stage with frequency waveform & 0401 LED badge
+    ChimeraStage,
+    /// Akita Neru electric-yellow & graphite cyber flip-phone stage with keypad matrix, DTMF wave & signal bars
+    NeruPhone,
+    /// DMC5 Vergil Yamato storm-navy & spectral ice-blue dimensional rift stage with Judgment Cut & Concentration gauge
+    YamatoRift,
+    /// DMC5 Dante charred-crimson gothic leather & hellfire magma stage with SSS Style badge & Ebony/Ivory pips
+    RebellionHell,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +130,14 @@ pub enum ArtStyle {
     HeroFrame,
     /// Hatsune Miku teal-framed cover with twin magenta hairtie corner clips
     TwinRibbon,
+    /// Kasane Teto crimson-framed cover with animated twin-drill spirals & gold-trimmed hair ribbons
+    TwinDrills,
+    /// Akita Neru electric-yellow cover with animated asymmetric side-ponytail, dark clip & flip-phone LED
+    SidePonytail,
+    /// DMC5 Vergil dark-steel cover with spectral cyan diagonal Yamato katana slashes & reactive Mirage Blades
+    YamatoSlash,
+    /// DMC5 Dante gothic crimson-steel cover with twin Devil Trigger horn spurs & reactive Royal Guard blaze
+    DevilCrest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +182,14 @@ pub enum ButtonStyle {
     SkillHex,
     /// Hatsune Miku glowing teal-cyan synth orb Play button with magenta inner ring & dark synth pad keys
     MikuSynth,
+    /// Kasane Teto crimson-rose SynthV Play medallion with warm gold orbiting drill pips & velvet keys
+    TetoDrill,
+    /// Akita Neru electric-yellow backlit flip-phone Play key with charcoal keypad secondary keys
+    NeruKey,
+    /// DMC5 Vergil forged-steel Yamato Tsuba guard Play medallion with spectral cyan ring & dark-navy keys
+    YamatoHilt,
+    /// DMC5 Dante Devil Trigger crimson core Play medallion with magma bevel & Ebony/Ivory gothic keys
+    DevilTrigger,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +228,14 @@ pub enum ProgressStyle {
     ManaBar,
     /// Hatsune Miku Vocaloid pitch-bend / piano-roll ribbon (teal -> cyan -> magenta) with diamond playhead
     VocaloidPitch,
+    /// Kasane Teto UTAU / SynthV vocal formant envelope track (crimson -> gold) with spiral drill playhead
+    UtauWave,
+    /// Akita Neru flip-phone DTMF beep-pulse LCD track (yellow -> amber) with bolt-diamond playhead
+    NeruBeep,
+    /// DMC5 Vergil Yamato scabbard rail (spectral ice-blue -> royal violet) with Judgment Cut slash-star playhead
+    JudgmentCut,
+    /// DMC5 Dante gothic Devil Trigger flame gauge (molten crimson -> magma orange) with DSD diamond playhead
+    StyleGauge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,6 +273,66 @@ pub enum EqStyle {
     MythicBlades,
     /// 5 Hatsune Miku teal-cyan LED synth bars with vivid magenta floating peak caps
     MikuBars,
+    /// Kasane Teto crimson-rose harmonic bars with warm gold diamond/pill peak caps
+    TetoDrills,
+    /// Akita Neru segmented electric-yellow cellular/DTMF signal bars with amber peak caps
+    NeruSignal,
+    /// DMC5 Vergil razor-sharp spectral ice-blue Mirage Blade swords with violet-silver tips
+    MirageBlades,
+    /// DMC5 Dante blazing crimson-to-orange hellfire flame spikes with bright gold-white peak embers
+    HellfireBars,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomTheme {
+    pub name: String,
+    pub palette: ThemeId,
+    pub bg: ThemeId,
+    pub art: ThemeId,
+    pub button: ThemeId,
+    pub progress: ThemeId,
+    pub eq: ThemeId,
+    #[serde(default)]
+    pub pixel_font: bool,
+}
+
+impl CustomTheme {
+    pub fn from_base(name: impl Into<String>, base: ThemeId) -> Self {
+        Self {
+            name: name.into(),
+            palette: base,
+            bg: base,
+            art: base,
+            button: base,
+            progress: base,
+            eq: base,
+            pixel_font: base == ThemeId::Minecraft,
+        }
+    }
+
+    pub const fn design(&self) -> ThemeDesign {
+        let bg_d = self.bg.design();
+        ThemeDesign {
+            pill_radius: bg_d.pill_radius,
+            card_radius: bg_d.card_radius,
+            chip_radius: bg_d.chip_radius,
+            capsule_radius: bg_d.capsule_radius,
+            bg: bg_d.bg,
+            art: self.art.design().art,
+            button: self.button.design().button,
+            progress: self.progress.design().progress,
+            eq: self.eq.design().eq,
+        }
+    }
+
+    pub const fn palette(&self) -> ThemePalette {
+        self.palette.palette()
+    }
+
+    #[inline]
+    pub const fn is_light(&self) -> bool {
+        self.palette.is_light()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -284,7 +380,7 @@ pub struct ThemePalette {
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 22] = [
+    pub const ALL: [ThemeId; 26] = [
         ThemeId::LiquidDark,
         ThemeId::LiquidLight,
         ThemeId::Spotify,
@@ -307,6 +403,10 @@ impl ThemeId {
         ThemeId::Prism,
         ThemeId::Mythic,
         ThemeId::Miku,
+        ThemeId::Teto,
+        ThemeId::Neru,
+        ThemeId::Vergil,
+        ThemeId::Dante,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -333,6 +433,10 @@ impl ThemeId {
             ThemeId::Prism => "Prism",
             ThemeId::Mythic => "Mythic",
             ThemeId::Miku => "Miku",
+            ThemeId::Teto => "Teto",
+            ThemeId::Neru => "Neru",
+            ThemeId::Vergil => "Vergil",
+            ThemeId::Dante => "Dante",
         }
     }
 
@@ -360,6 +464,10 @@ impl ThemeId {
             ThemeId::Prism => "prism",
             ThemeId::Mythic => "mythic",
             ThemeId::Miku => "miku",
+            ThemeId::Teto => "teto",
+            ThemeId::Neru => "neru",
+            ThemeId::Vergil => "vergil",
+            ThemeId::Dante => "dante",
         }
     }
 
@@ -387,6 +495,10 @@ impl ThemeId {
             "prism" => Some(ThemeId::Prism),
             "mythic" => Some(ThemeId::Mythic),
             "miku" => Some(ThemeId::Miku),
+            "teto" => Some(ThemeId::Teto),
+            "neru" => Some(ThemeId::Neru),
+            "vergil" => Some(ThemeId::Vergil),
+            "dante" => Some(ThemeId::Dante),
             _ => None,
         }
     }
@@ -431,5 +543,30 @@ mod tests {
                 "{id:?} insufficient opacity dynamic range: low={low:.3} high={high:.3}"
             );
         }
+    }
+
+    #[test]
+    fn custom_theme_mixes_independent_parts_and_roundtrips_json() {
+        let mix = super::CustomTheme {
+            name: "Teto x Neru".to_string(),
+            palette: ThemeId::Miku,
+            bg: ThemeId::Zenless,
+            art: ThemeId::Teto,
+            button: ThemeId::Neru,
+            progress: ThemeId::StarRail,
+            eq: ThemeId::Minecraft,
+            pixel_font: true,
+        };
+        let d = mix.design();
+        assert_eq!(d.bg, ThemeId::Zenless.design().bg);
+        assert_eq!(d.art, ThemeId::Teto.design().art);
+        assert_eq!(d.button, ThemeId::Neru.design().button);
+        assert_eq!(d.progress, ThemeId::StarRail.design().progress);
+        assert_eq!(d.eq, ThemeId::Minecraft.design().eq);
+        assert_eq!(mix.palette().accent1, ThemeId::Miku.palette().accent1);
+
+        let json = serde_json::to_string(&mix).expect("serialize CustomTheme");
+        let back: super::CustomTheme = serde_json::from_str(&json).expect("deserialize CustomTheme");
+        assert_eq!(back, mix);
     }
 }

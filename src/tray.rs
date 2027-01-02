@@ -1,6 +1,6 @@
 use crate::app::{Mailbox, WM_APP_TRAY_MENU, WM_APP_TRAY_TOGGLE};
 use crate::config::{PillSize, ReactiveLevel};
-use crate::theme::ThemeId;
+use crate::theme::{CustomTheme, ThemeId};
 use crate::ui_layout::UiState;
 use std::sync::{Arc, Mutex};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -17,8 +17,48 @@ pub struct TrayHandles {
     pub reactive_items: Vec<(ReactiveLevel, CheckMenuItem)>,
     pub item_high_fps: CheckMenuItem,
     pub item_pill_controls: CheckMenuItem,
+    pub theme_menu: Submenu,
     pub theme_items: Vec<(ThemeId, CheckMenuItem)>,
+    pub custom_theme_sep: Option<PredefinedMenuItem>,
+    pub custom_theme_items: Vec<(usize, CheckMenuItem)>,
     pub size_items: Vec<(PillSize, CheckMenuItem)>,
+}
+
+impl TrayHandles {
+    /// Syncs built-in theme checkmarks and dynamically updates custom mix entries in the Tray submenu.
+    pub fn sync_themes(
+        &mut self,
+        active_builtin: ThemeId,
+        custom_themes: &[CustomTheme],
+        active_custom: Option<usize>,
+    ) {
+        for (id, item) in &self.theme_items {
+            item.set_checked(active_custom.is_none() && *id == active_builtin);
+        }
+        // Remove previous custom entries & separator
+        for (_, item) in self.custom_theme_items.drain(..) {
+            let _ = self.theme_menu.remove(&item);
+        }
+        if let Some(sep) = self.custom_theme_sep.take() {
+            let _ = self.theme_menu.remove(&sep);
+        }
+        if !custom_themes.is_empty() {
+            let sep = PredefinedMenuItem::separator();
+            let _ = self.theme_menu.append(&sep);
+            self.custom_theme_sep = Some(sep);
+            for (idx, mix) in custom_themes.iter().enumerate() {
+                let item = CheckMenuItem::with_id(
+                    format!("custom_theme:{idx}"),
+                    format!("★ {}", mix.name),
+                    true,
+                    active_custom == Some(idx),
+                    None,
+                );
+                let _ = self.theme_menu.append(&item);
+                self.custom_theme_items.push((idx, item));
+            }
+        }
+    }
 }
 
 pub fn create_tray(
@@ -90,12 +130,13 @@ pub fn create_tray(
             format!("theme:{}", theme_id.config_key()),
             theme_id.label(),
             true,
-            ui.cfg.theme == theme_id,
+            ui.cfg.active_custom_theme.is_none() && ui.cfg.theme == theme_id,
             None,
         );
         let _ = theme_menu.append(&item);
         theme_items.push((theme_id, item));
     }
+    let item_theme_editor = MenuItem::with_id("open_theme_editor", "Editor de temas...", true, None);
 
     let size_menu = Submenu::new("Tamaño Pill", true);
     let mut size_items = Vec::with_capacity(PillSize::ALL.len());
@@ -115,6 +156,7 @@ pub fn create_tray(
     let _ = tray_menu.append(&item_toggle);
     let _ = tray_menu.append(&item_center);
     let _ = tray_menu.append(&theme_menu);
+    let _ = tray_menu.append(&item_theme_editor);
     let _ = tray_menu.append(&size_menu);
     let _ = tray_menu.append(&item_pill_controls);
     let _ = tray_menu.append(&PredefinedMenuItem::separator());
@@ -175,7 +217,7 @@ pub fn create_tray(
         }
     }));
 
-    TrayHandles {
+    let mut handles = TrayHandles {
         _tray: tray,
         item_clickthrough,
         item_autohide,
@@ -184,7 +226,16 @@ pub fn create_tray(
         reactive_items,
         item_high_fps,
         item_pill_controls,
+        theme_menu,
         theme_items,
+        custom_theme_sep: None,
+        custom_theme_items: Vec::new(),
         size_items,
-    }
+    };
+    handles.sync_themes(
+        ui.cfg.theme,
+        &ui.cfg.custom_themes,
+        ui.cfg.active_custom_theme,
+    );
+    handles
 }

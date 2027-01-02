@@ -1,6 +1,7 @@
-use super::primitives::{d2d_rect, pt, rgba, rgba_arr, rounded_rect, surface_alpha};
+use super::primitives::{
+    d2d_rect, format_pct_stack, pt, rgba, rgba_arr, rounded_rect, surface_alpha,
+};
 use super::GlassRenderer;
-use crate::theme::ThemeId;
 use crate::ui_layout::{lerp, HitTarget, Layout, RectF, UiMode, UiState};
 use std::f32::consts::PI;
 use windows::Win32::Graphics::Direct2D::{D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ELLIPSE};
@@ -28,10 +29,10 @@ impl GlassRenderer {
             "Abre tu música y dale play"
         };
 
-        let miku_shift = if ui.cfg.theme.design().art == crate::theme::ArtStyle::TwinRibbon {
-            5.0
-        } else {
-            0.0
+        let miku_shift = match ui.active_design().art {
+            crate::theme::ArtStyle::TwinRibbon => 5.0,
+            crate::theme::ArtStyle::TwinDrills => 10.5,
+            _ => 0.0,
         };
         let title_rect = RectF::new(
             layout.card_title.x + miku_shift,
@@ -73,13 +74,13 @@ impl GlassRenderer {
                 text_w + 20.0,
                 title_rect.h,
             );
-            let fmts = self.fmts(ui.cfg.theme);
+            let fmts = self.fmts(ui);
             self.draw_text(title, shifted, &fmts.card_title, text_main, !light);
             unsafe {
                 self.d2d_ctx.PopAxisAlignedClip();
             }
         } else {
-            let fmts = self.fmts(ui.cfg.theme);
+            let fmts = self.fmts(ui);
             self.draw_text(
                 title,
                 title_rect,
@@ -88,13 +89,13 @@ impl GlassRenderer {
                 !light,
             );
         }
-        let fmts = self.fmts(ui.cfg.theme);
+        let fmts = self.fmts(ui);
         self.draw_text(
             artist,
             artist_rect,
             &fmts.card_artist,
             text_sub,
-            ui.cfg.theme == ThemeId::Minecraft,
+            ui.active_uses_pixel_font(),
         );
 
         // Top-right Action Buttons (Copy, Pin & Settings)
@@ -244,7 +245,7 @@ impl GlassRenderer {
             self.draw_text(
                 "▶  Abrir música",
                 lifted,
-                &self.fmts(ui.cfg.theme).btn_label,
+                &self.fmts(ui).btn_label,
                 rgba(1.0, 1.0, 1.0, 0.98),
                 false,
             );
@@ -264,7 +265,7 @@ impl GlassRenderer {
             pal.surface_bd[2],
             pal.surface_bd[3] * cap_alpha,
         );
-        let cap_rr = rounded_rect(layout.vol_capsule, ui.cfg.theme.design().capsule_radius);
+        let cap_rr = rounded_rect(layout.vol_capsule, ui.active_design().capsule_radius);
         unsafe {
             self.d2d_ctx.FillRoundedRectangle(&cap_rr, self.brush(cap_bg));
             self.d2d_ctx
@@ -353,17 +354,18 @@ impl GlassRenderer {
             &pal,
             ui.vol_hover_t,
         );
+        let mut pct_buf = [0u8; 8];
         let pct_str = if !ui.audio.available {
-            "--".to_string()
+            "--"
         } else if ui.audio.muted {
-            "0%".to_string()
+            "0%"
         } else {
-            format!("{}%", (ui.audio.volume * 100.0).round() as i32)
+            format_pct_stack((ui.audio.volume * 100.0).round() as i32, &mut pct_buf)
         };
         self.draw_text(
-            &pct_str,
+            pct_str,
             layout.vol_pct,
-            &self.fmts(ui.cfg.theme).small_right,
+            &self.fmts(ui).small_right,
             text_sub,
             false,
         );

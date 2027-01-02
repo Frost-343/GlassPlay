@@ -9,10 +9,10 @@ mod progress;
 mod settings;
 
 use crate::config::{GlassLevel, PillSize};
-use crate::theme::{BgStyle, ThemeDesign, ThemeId, ThemePalette};
+use crate::theme::{BgStyle, ThemeDesign, ThemePalette};
 use crate::ui_layout::{
-    compute_layout, extract_dual_palette_from_bgra, lerp, smoothstep, Layout, RectF, Rgb, UiMode,
-    UiState, CARD_H, CARD_W,
+    compute_layout, extract_cover_palette_from_bgra, lerp, smoothstep, CoverPalette, Layout, RectF,
+    Rgb, UiMode, UiState, CARD_H, CARD_W,
 };
 use primitives::{build_text_formats, bytes_sig, d2d_rect, rgb_a, rgba, rounded_rect, TextFormats};
 use windows::core::Interface;
@@ -23,13 +23,13 @@ use windows::Win32::Graphics::Direct2D::Common::{
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Bitmap, ID2D1Bitmap1, ID2D1BitmapBrush, ID2D1DeviceContext,
-    ID2D1Factory, ID2D1Factory1, ID2D1Geometry, ID2D1RenderTarget, ID2D1SolidColorBrush,
-    ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_BRUSH_PROPERTIES,
-    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-    D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES, D2D1_BITMAP_PROPERTIES1,
-    D2D1_CAP_STYLE_ROUND, D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP,
-    D2D1_EXTEND_MODE_WRAP, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_LAYER_OPTIONS1_NONE,
-    D2D1_LAYER_PARAMETERS1, D2D1_LINE_JOIN_ROUND, D2D1_ROUNDED_RECT,
+    ID2D1Factory, ID2D1Factory1, ID2D1Geometry, ID2D1PathGeometry, ID2D1RenderTarget,
+    ID2D1SolidColorBrush, ID2D1StrokeStyle, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+    D2D1_BITMAP_BRUSH_PROPERTIES, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+    D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES,
+    D2D1_BITMAP_PROPERTIES1, D2D1_CAP_STYLE_ROUND, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+    D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_WRAP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_LINE_JOIN_ROUND, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
 };
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
@@ -49,8 +49,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISurface, IDXGISwapChain1, DXGI_PRESENT,
-    DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
+    IDXGIAdapter, IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISurface, IDXGISwapChain1,
+    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
     DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 use windows::Win32::Graphics::Imaging::{
@@ -110,6 +110,7 @@ pub struct GlassRenderer {
     round_stroke: ID2D1StrokeStyle,
     solid_brush: ID2D1SolidColorBrush,
     icon_brush: ID2D1SolidColorBrush,
+    unit_triangle: ID2D1PathGeometry,
     wa_dots_brush: Option<ID2D1BitmapBrush>,
     cached_clip_key: Option<(u32, u32, u32, u32)>,
     cached_clip_geom: Option<ID2D1Geometry>,
@@ -124,6 +125,7 @@ pub struct GlassRenderer {
 
     // Cached album artwork & layouts/text metrics (zero per-frame heap/COM allocs)
     art_track_key: String,
+    art_arc_ptr: Option<(usize, usize)>,
     art_bytes_sig: Option<(usize, u64)>,
     art_bitmap: Option<ID2D1Bitmap>,
     art_brush: Option<ID2D1BitmapBrush>,
@@ -248,6 +250,26 @@ impl GlassRenderer {
                 .CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 1.0), None)
                 .map_err(|e| format!("CreateSolidColorBrush failed: {e}"))?;
 
+            // Build reusable unit triangle [(0,0), (1,0), (0,1)] once (eliminates 50+ CreatePathGeometry COM allocs/frame!)
+            let unit_triangle = d2d_factory
+                .CreatePathGeometry()
+                .map_err(|e| format!("CreatePathGeometry(unit_triangle) failed: {e}"))?;
+            {
+                let sink = unit_triangle
+                    .Open()
+                    .map_err(|e| format!("Open(unit_triangle) failed: {e}"))?;
+                sink.BeginFigure(
+                    primitives::pt(0.0, 0.0),
+                    windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED,
+                );
+                sink.AddLine(primitives::pt(1.0, 0.0));
+                sink.AddLine(primitives::pt(0.0, 1.0));
+                sink.EndFigure(
+                    windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED,
+                );
+                let _ = sink.Close();
+            }
+
             let default_family: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
             let fmts_default = build_text_formats(&dwrite, &default_family, None, 1.0)?;
 
@@ -315,6 +337,7 @@ impl GlassRenderer {
                 round_stroke,
                 solid_brush,
                 icon_brush,
+                unit_triangle: unit_triangle.into(),
                 wa_dots_brush,
                 cached_clip_key: None,
                 cached_clip_geom: None,
@@ -325,6 +348,7 @@ impl GlassRenderer {
                 mc_font_attempted: false,
                 cached_text_is_mc: false,
                 art_track_key: String::new(),
+                art_arc_ptr: None,
                 art_bytes_sig: None,
                 art_bitmap: None,
                 art_brush: None,
@@ -416,21 +440,40 @@ impl GlassRenderer {
         }
     }
 
-    /// Decode artwork via WIC when `track_key` or delayed artwork bytes change; returns extracted dual HSL palette.
-    pub fn update_artwork(&mut self, track_key: &str, bytes: Option<&[u8]>) -> Option<(Rgb, Rgb)> {
-        let sig = bytes.map(bytes_sig);
-        if track_key == self.art_track_key
-            && (sig == self.art_bytes_sig || (sig.is_none() && self.art_bitmap.is_some()))
-        {
+    #[inline]
+    pub fn has_artwork(&self) -> bool {
+        self.art_bitmap.is_some()
+    }
+
+    /// Decode artwork via WIC when `track_key` or delayed artwork bytes change; returns extracted perceptual palette.
+    pub fn update_artwork(
+        &mut self,
+        track_key: &str,
+        bytes: Option<&std::sync::Arc<[u8]>>,
+    ) -> Option<CoverPalette> {
+        let arc_ptr = bytes.map(|a| (a.as_ptr() as usize, a.len()));
+        if track_key == self.art_track_key {
+            // O(1) fast-path: identical Arc allocation (skips hashing 100-500 KB JPEG every 500ms!)
+            if arc_ptr.is_some() && arc_ptr == self.art_arc_ptr {
+                return None;
+            }
+            if arc_ptr.is_none() && self.art_bitmap.is_some() {
+                return None;
+            }
+        }
+        let sig = bytes.map(|b| bytes_sig(b));
+        if track_key == self.art_track_key && sig == self.art_bytes_sig {
+            self.art_arc_ptr = arc_ptr;
             return None;
         }
         self.art_track_key = track_key.to_string();
+        self.art_arc_ptr = arc_ptr;
         self.art_bytes_sig = sig;
         self.art_bitmap = None;
         self.art_brush = None;
         self.art_size = (1.0, 1.0);
 
-        let raw = bytes?;
+        let raw: &[u8] = bytes?;
         if raw.is_empty() {
             return None;
         }
@@ -516,7 +559,7 @@ impl GlassRenderer {
                     .ok();
             self.art_size = (out_w as f32, out_h as f32);
             self.art_bitmap = Some(bmp);
-            Some(extract_dual_palette_from_bgra(&pixels, out_w, out_h))
+            Some(extract_cover_palette_from_bgra(&pixels, out_w, out_h))
         }
     }
 
@@ -601,6 +644,23 @@ impl GlassRenderer {
     }
 
 
+    pub fn trim_gpu_memory(&self) {
+        unsafe {
+            if let Ok(dxgi_dev3) = self.d3d_device.cast::<IDXGIDevice3>() {
+                dxgi_dev3.Trim();
+            }
+        }
+    }
+
+    pub fn release_backdrop_capture(&mut self) {
+        if let Some(lg) = self.liquid_glass.as_mut() {
+            lg.sync_affinity(self.hwnd, false);
+            if lg.release_capture() {
+                self.trim_gpu_memory();
+            }
+        }
+    }
+
     pub fn render(&mut self, ui: &mut UiState, sync_interval: u32) {
         self.draw_frame(ui);
         self.present(sync_interval);
@@ -615,7 +675,7 @@ impl GlassRenderer {
     }
 
     pub fn draw_frame(&mut self, ui: &mut UiState) {
-        if ui.cfg.theme == ThemeId::Minecraft && !self.mc_font_attempted {
+        if ui.active_uses_pixel_font() && !self.mc_font_attempted {
             self.ensure_mc_font();
         }
         let card_w = ui.card_w();
@@ -655,7 +715,7 @@ impl GlassRenderer {
 
         let op = ui.cfg.opacity;
         let pal = ui.effective_theme_palette();
-        let design = ui.cfg.theme.design();
+        let design = ui.active_design();
         let light = pal.is_light;
         let tint_on = ui.cfg.tint_level.is_enabled();
         let (c1, c2) = ui.effective_palette();
@@ -668,7 +728,7 @@ impl GlassRenderer {
         };
 
         // Invalidate cached marquee text widths when toggling the Minecraft font
-        let is_mc = ui.cfg.theme == ThemeId::Minecraft && self.fmts_mc.is_some();
+        let is_mc = ui.active_uses_pixel_font() && self.fmts_mc.is_some();
         if is_mc != self.cached_text_is_mc {
             self.cached_title.clear();
             self.cached_pill_text.clear();
@@ -682,7 +742,7 @@ impl GlassRenderer {
                 self.cached_title.push_str(&ui.media.title);
                 let w = self.measure_text_width(
                     &self.cached_title,
-                    &self.fmts(ui.cfg.theme).card_title,
+                    &self.fmts(ui).card_title,
                 );
                 self.cached_title_w = w;
             }
@@ -714,7 +774,7 @@ impl GlassRenderer {
                 }
                 let w = self.measure_text_width(
                     &self.cached_pill_text,
-                    &self.fmts(ui.cfg.theme).pill_title,
+                    &self.fmts(ui).pill_title,
                 );
                 self.cached_pill_w = w;
             }
@@ -735,7 +795,11 @@ impl GlassRenderer {
         if want_gpu_backdrop && !self.liquid_glass_attempted {
             self.liquid_glass_attempted = true;
             self.liquid_glass = liquid_glass::LiquidGlassEngine::new(&self.d3d_device).ok();
+            // Immediately trim transient GPU driver shader-compilation pages
+            self.trim_gpu_memory();
+            crate::win_glass::trim_working_set();
         }
+        let mut released_capture = false;
         let gpu_backdrop_drawn = if let Some(lg) = self.liquid_glass.as_mut() {
             lg.sync_affinity(self.hwnd, want_gpu_backdrop);
             if want_gpu_backdrop {
@@ -778,11 +842,16 @@ impl GlassRenderer {
                     false
                 }
             } else {
+                released_capture = lg.release_capture();
                 false
             }
         } else {
             false
         };
+        if released_capture {
+            self.trim_gpu_memory();
+            crate::win_glass::trim_working_set();
+        }
         let refract_active = gpu_backdrop_drawn && is_aurora_refract;
 
         unsafe {
@@ -833,10 +902,11 @@ impl GlassRenderer {
             }
 
             let art = self.card_layout.card_art;
-            let miku_pad = if design.art == crate::theme::ArtStyle::TwinRibbon {
-                6.0
-            } else {
-                0.0
+            let miku_pad = match design.art {
+                crate::theme::ArtStyle::TwinRibbon => 6.0,
+                crate::theme::ArtStyle::TwinDrills => 12.0,
+                crate::theme::ArtStyle::SidePonytail => 2.5,
+                _ => 0.0,
             };
             let plaque_x = card_ox + art.right() + 6.0 + miku_pad;
             let plaque_w = (card_ox + card_w - 78.0 - plaque_x).max(96.0);

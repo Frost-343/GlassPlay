@@ -1,8 +1,8 @@
 use crate::audio::{AudioFrame, AudioState};
 use crate::config::{AppConfig, GlassLevel};
-use crate::palette::Rgb;
+use crate::palette::{CoverPalette, Rgb};
 use crate::smtc::MediaState;
-use crate::theme::ThemePalette;
+use crate::theme::{CustomTheme, ThemeDesign, ThemePalette};
 use crate::ui_layout::{
     approach, lerp, ChipId, DragSlider, HitTarget, RectF, SettingsTab, UiMode, MAX_CARD_H,
     MAX_CARD_W, MIN_CARD_H, MIN_CARD_W, SETTINGS_EXTRA_H,
@@ -18,10 +18,11 @@ pub struct UiState {
     pub media: MediaState,
     pub media_sync: Instant,
     pub audio: AudioState,
-    pub cur_accent1: Rgb,
-    pub cur_accent2: Rgb,
-    pub target_accent1: Rgb,
-    pub target_accent2: Rgb,
+    pub cur_palette: CoverPalette,
+    pub target_palette: CoverPalette,
+    pub tint_pulse: f32,
+    /// Temporary live-preview mix while the separate native Theme Editor window is open.
+    pub editor_preview: Option<CustomTheme>,
     pub hovered: bool,
     pub pre_hover: bool,
     pub hover_target: HitTarget,
@@ -67,6 +68,10 @@ pub struct UiState {
     pub spec_bands: [f32; 8],
     pub spec_peaks: [f32; 8],
     pub spec_peak_hold: [f32; 8],
+    /// Smooth DMC5 Dante Style Rank charge (`0.0..=1.0`) driven by song spectral tone, energy & beats.
+    pub dante_style: f32,
+    /// Smoothed spectral tone brightness (`0.0` deep bass -> `1.0` bright guitars/vocals/treble).
+    pub dante_tone: f32,
 }
 
 impl UiState {
@@ -86,7 +91,11 @@ impl UiState {
             card_w.max(cfg.pill_size.logical_size().0)
         };
         let expand_t = if mode == UiMode::Pill { 0.0 } else { 1.0 };
-        let pal = cfg.theme.palette();
+        let pal = cfg
+            .active_custom_theme
+            .and_then(|i| cfg.custom_themes.get(i))
+            .map(|c| c.palette())
+            .unwrap_or_else(|| cfg.theme.palette());
         let now = Instant::now();
         Self {
             mode,
@@ -97,10 +106,10 @@ impl UiState {
             media: MediaState::default(),
             media_sync: now,
             audio: AudioState::default(),
-            cur_accent1: pal.accent1,
-            cur_accent2: pal.accent2,
-            target_accent1: pal.accent1,
-            target_accent2: pal.accent2,
+            cur_palette: CoverPalette::from_accents(pal.accent1, pal.accent2),
+            target_palette: CoverPalette::from_accents(pal.accent1, pal.accent2),
+            tint_pulse: 0.0,
+            editor_preview: None,
             hovered: false,
             pre_hover: false,
             hover_target: HitTarget::None,
@@ -144,6 +153,8 @@ impl UiState {
             spec_bands: [0.0; 8],
             spec_peaks: [0.0; 8],
             spec_peak_hold: [0.0; 8],
+            dante_style: 0.0,
+            dante_tone: 0.0,
         }
     }
 
@@ -205,24 +216,101 @@ impl UiState {
         }
     }
 
+    pub fn set_target_cover_palette(&mut self, next: CoverPalette) {
+        if self.target_palette.max_dist(next) > 0.06 {
+            self.tint_pulse = 1.0;
+        }
+        self.target_palette = next;
+    }
+
     pub fn set_target_palette(&mut self, c1: Rgb, c2: Rgb) {
-        self.target_accent1 = c1;
-        self.target_accent2 = c2;
+        self.set_target_cover_palette(CoverPalette::from_accents(c1, c2));
+    }
+
+    #[inline]
+    pub fn active_custom(&self) -> Option<&CustomTheme> {
+        self.editor_preview.as_ref().or_else(|| {
+            self.cfg
+                .active_custom_theme
+                .and_then(|i| self.cfg.custom_themes.get(i))
+        })
+    }
+
+    #[inline]
+    pub fn active_design(&self) -> ThemeDesign {
+        self.active_custom()
+            .map(|c| c.design())
+            .unwrap_or_else(|| self.cfg.theme.design())
+    }
+
+    #[inline]
+    pub fn active_base_palette(&self) -> ThemePalette {
+        self.active_custom()
+            .map(|c| c.palette())
+            .unwrap_or_else(|| self.cfg.theme.palette())
+    }
+
+    #[inline]
+    pub fn active_is_light(&self) -> bool {
+        self.active_custom()
+            .map(|c| c.is_light())
+            .unwrap_or_else(|| self.cfg.theme.is_light())
+    }
+
+    #[inline]
+    pub fn active_uses_pixel_font(&self) -> bool {
+        self.active_custom()
+            .map(|c| c.pixel_font)
+            .unwrap_or(self.cfg.theme == crate::theme::ThemeId::Minecraft)
     }
 
     #[inline]
     pub fn effective_palette(&self) -> (Rgb, Rgb) {
-        let p = self.cfg.theme.palette();
+        let p = self.active_base_palette();
         let blend = self.cfg.tint_level.blend();
         if blend <= 0.001 || !self.media.connected {
             return (p.accent1, p.accent2);
         }
-        let c1 = self.cur_accent1.adapt_for_surface(p.is_light);
-        let c2 = self.cur_accent2.adapt_for_surface(p.is_light);
+        let mut c1 = self.cur_palette.primary.adapt_for_surface(p.is_light);
+        let mut c2 = self.cur_palette.secondary.adapt_for_surface(p.is_light);
+        let hi = self.cur_palette.highlight.adapt_for_surface(p.is_light);
+
+        // Live audio-reactive + cover-arrival perceptual OKLCH modulation
+        let rx = if self.media.playing {
+            self.reactive_intensity()
+        } else {
+            0.0
+        };
+        let beat_lift = (self.audio_beat * 0.65 + self.audio_bass * 0.35) * rx;
+        let shimmer = (self.audio_treble * 0.70 + self.audio_peak * 0.30) * rx;
+        let pulse = self.tint_pulse * 0.45;
+        let dyn_amt = beat_lift + shimmer + pulse;
+        if dyn_amt > 0.005 {
+            if self.cur_palette.is_achromatic {
+                let dl = if p.is_light { -0.025 } else { 0.040 } * (beat_lift + pulse).min(1.0);
+                c1 = c1.shift_oklch(dl, 0.0, 0.0);
+                c2 = c2.shift_oklch(dl * 0.7, 0.0, 0.0);
+            } else {
+                let dl1 = if p.is_light { -0.024 } else { 0.044 } * (beat_lift + pulse).min(1.0);
+                let dc1 = 0.026 * (beat_lift + pulse).min(1.0);
+                let dh1 = (shimmer - beat_lift) * 5.0;
+                c1 = c1.shift_oklch(dl1, dc1, dh1);
+
+                let hi_mix = (shimmer * 0.24 + pulse * 0.16).min(0.32);
+                let dl2 = if p.is_light { -0.018 } else { 0.032 } * shimmer.min(1.0);
+                c2 = c2
+                    .lerp_oklab(hi, hi_mix)
+                    .shift_oklch(dl2, 0.020 * shimmer.min(1.0), 0.0);
+            }
+        }
+
         if blend >= 0.999 {
             (c1, c2)
         } else {
-            (p.accent1.lerp(c1, blend), p.accent2.lerp(c2, blend))
+            (
+                p.accent1.lerp_oklab(c1, blend),
+                p.accent2.lerp_oklab(c2, blend),
+            )
         }
     }
 
@@ -232,16 +320,41 @@ impl UiState {
     }
 
     /// Returns the active theme's full `ThemePalette`, cohesively re-tinted toward the
-    /// album cover's adapted `(c1, c2)` colors according to `cfg.tint_level`.
+    /// album cover's multi-role `(primary, secondary, ambient, highlight)` palette.
     /// When `tint_level == Off` or no media is connected, returns the untouched theme palette.
     pub fn effective_theme_palette(&self) -> ThemePalette {
-        let mut p = self.cfg.theme.palette();
+        let mut p = self.active_base_palette();
         let blend = self.cfg.tint_level.blend();
         if blend <= 0.001 || !self.media.connected {
             return p;
         }
         let (c1, c2) = self.effective_palette();
         let light = p.is_light;
+        let rx = if self.media.playing {
+            self.reactive_intensity()
+        } else {
+            0.0
+        };
+        let bass_energy = (self.audio_bass * 0.65 + self.audio_beat * 0.35) * rx;
+        let treble_energy = self.audio_treble * rx;
+
+        // Dedicated atmospheric ambient & luminous highlight roles from cover analysis
+        let mut amb = self.cur_palette.ambient.adapt_ambient(light);
+        if bass_energy + self.tint_pulse > 0.01 {
+            let dl = if light { -0.018 } else { 0.034 } * (bass_energy + self.tint_pulse * 0.35).min(1.0);
+            let dc = if self.cur_palette.is_achromatic {
+                0.0
+            } else {
+                0.018 * bass_energy.min(1.0)
+            };
+            amb = amb.shift_oklch(dl, dc, 0.0);
+        }
+        let mut hi = self.cur_palette.highlight.adapt_for_surface(light);
+        if treble_energy + self.tint_pulse > 0.01 {
+            let dl = if light { -0.015 } else { 0.036 } * (treble_energy + self.tint_pulse * 0.45).min(1.0);
+            hi = hi.shift_oklch(dl, 0.0, 0.0);
+        }
+
         let lerp4_rgb = |orig: [f32; 4], target: Rgb, t: f32| -> [f32; 4] {
             [
                 lerp(orig[0], target.r, t),
@@ -251,90 +364,95 @@ impl UiState {
             ]
         };
 
-        // 1. Base crystal body color (preserves theme's dark/light feel while shifting hue)
+        // 1. Base crystal body color uses the true cover `ambient` tone (preserves moody/dark/pastel grounds)
         let base_luma = (0.299 * p.base_rgb.r + 0.587 * p.base_rgb.g + 0.114 * p.base_rgb.b)
             .clamp(0.0, 1.0);
         let tinted_base = if light {
             Rgb::new(
-                lerp(0.95, c1.r, 0.22),
-                lerp(0.96, c1.g, 0.22),
-                lerp(0.97, c1.b, 0.22),
+                lerp(0.95, amb.r, 0.28),
+                lerp(0.96, amb.g, 0.28),
+                lerp(0.97, amb.b, 0.28),
             )
         } else if base_luma < 0.02 {
-            Rgb::new(c1.r * 0.10, c1.g * 0.10, c1.b * 0.10)
+            // Preserve deep OLED black while whispering the cover's ambient hue
+            Rgb::new(amb.r * 0.14, amb.g * 0.14, amb.b * 0.14)
         } else {
-            let target_luma = base_luma.clamp(0.07, 0.22);
-            let c1_luma = (0.299 * c1.r + 0.587 * c1.g + 0.114 * c1.b).max(0.08);
-            let scale = (target_luma / c1_luma).clamp(0.10, 0.36);
+            let target_luma = base_luma.clamp(0.07, 0.23);
+            let amb_luma = (0.299 * amb.r + 0.587 * amb.g + 0.114 * amb.b).max(0.08);
+            let scale = (target_luma / amb_luma).clamp(0.14, 0.56);
             Rgb::new(
-                (c1.r * scale).clamp(0.02, 0.26),
-                (c1.g * scale).clamp(0.02, 0.26),
-                (c1.b * scale).clamp(0.02, 0.26),
+                (amb.r * scale).clamp(0.02, 0.28),
+                (amb.g * scale).clamp(0.02, 0.28),
+                (amb.b * scale).clamp(0.02, 0.28),
             )
         };
-        p.base_rgb = p.base_rgb.lerp(tinted_base, (blend * 0.92).min(1.0));
+        p.base_rgb = p.base_rgb.lerp_oklab(tinted_base, (blend * 0.94).min(1.0));
         p.accent1 = c1;
         p.accent2 = c2;
 
         // 2. Sliders (Volume & Cristal) + colored knobs (Hazard orange, Astral gold, etc.)
         p.rail_fg = lerp4_rgb(p.rail_fg, c1, blend);
         let rail_bg_tint = if light {
-            Rgb::new(c1.r * 0.35, c1.g * 0.35, c1.b * 0.35)
+            Rgb::new(amb.r * 0.42, amb.g * 0.42, amb.b * 0.42)
         } else {
-            c1.lerp(Rgb::new(1.0, 1.0, 1.0), 0.32)
+            amb.lerp_oklab(Rgb::new(1.0, 1.0, 1.0), 0.30)
         };
-        p.rail_bg = lerp4_rgb(p.rail_bg, rail_bg_tint, blend * 0.45);
+        p.rail_bg = lerp4_rgb(p.rail_bg, rail_bg_tint, blend * 0.48);
         let thumb_chroma = p.thumb[0].max(p.thumb[1]).max(p.thumb[2])
             - p.thumb[0].min(p.thumb[1]).min(p.thumb[2]);
         if thumb_chroma > 0.10 {
-            let target_thumb = c2.lerp(Rgb::new(1.0, 1.0, 1.0), 0.18);
+            let target_thumb = c2.lerp_oklab(hi, 0.25);
             p.thumb = lerp4_rgb(p.thumb, target_thumb, blend);
         }
 
         // 3. Surfaces, borders, divider, rim, toast & watermark
         let surf_tint = if light {
             Rgb::new(
-                lerp(0.96, c1.r, 0.18),
-                lerp(0.96, c1.g, 0.18),
-                lerp(0.97, c1.b, 0.18),
+                lerp(0.96, amb.r, 0.24),
+                lerp(0.96, amb.g, 0.24),
+                lerp(0.97, amb.b, 0.24),
             )
         } else {
-            Rgb::new(c1.r * 0.20, c1.g * 0.20, c1.b * 0.20)
+            Rgb::new(amb.r * 0.28, amb.g * 0.28, amb.b * 0.28)
         };
         let surf_h_tint = if light {
             Rgb::new(
-                lerp(0.92, c1.r, 0.26),
-                lerp(0.92, c1.g, 0.26),
-                lerp(0.94, c1.b, 0.26),
+                lerp(0.92, c1.r, 0.24),
+                lerp(0.92, c1.g, 0.24),
+                lerp(0.94, c1.b, 0.24),
             )
         } else {
-            Rgb::new(c1.r * 0.30, c1.g * 0.30, c1.b * 0.30)
+            Rgb::new(
+                lerp(amb.r * 0.36, c1.r * 0.32, 0.45),
+                lerp(amb.g * 0.36, c1.g * 0.32, 0.45),
+                lerp(amb.b * 0.36, c1.b * 0.32, 0.45),
+            )
         };
-        p.surface_bg = lerp4_rgb(p.surface_bg, surf_tint, blend * 0.72);
-        p.surface_bg_hover = lerp4_rgb(p.surface_bg_hover, surf_h_tint, blend * 0.78);
+        p.surface_bg = lerp4_rgb(p.surface_bg, surf_tint, blend * 0.76);
+        p.surface_bg_hover = lerp4_rgb(p.surface_bg_hover, surf_h_tint, blend * 0.80);
         p.surface_bd = lerp4_rgb(p.surface_bd, c1, blend * 0.90);
         p.surface_bd_hover = lerp4_rgb(
             p.surface_bd_hover,
-            c1.lerp(Rgb::new(1.0, 1.0, 1.0), 0.20),
+            hi.lerp_oklab(Rgb::new(1.0, 1.0, 1.0), 0.16),
             blend * 0.92,
         );
         p.divider = lerp4_rgb(p.divider, c1, blend * 0.90);
         p.rim_bevel = lerp4_rgb(
             p.rim_bevel,
-            c1.lerp(Rgb::new(1.0, 1.0, 1.0), 0.45),
-            blend * 0.55,
+            hi.lerp_oklab(Rgb::new(1.0, 1.0, 1.0), 0.36),
+            (blend * (0.58 + treble_energy * 0.16 + self.tint_pulse * 0.18)).min(0.92),
         );
         p.rim_mid_hi = lerp4_rgb(p.rim_mid_hi, c1, blend);
         p.rim_mid_lo = lerp4_rgb(p.rim_mid_lo, c2, blend);
-        p.wm_col = lerp4_rgb(p.wm_col, c1.lerp(c2, 0.35), blend * 0.92);
+        p.wm_col = lerp4_rgb(p.wm_col, c1.lerp_oklab(c2, 0.35), blend * 0.92);
         let toast_tint = if light {
             Rgb::new(
-                lerp(0.94, c1.r, 0.22),
-                lerp(0.95, c1.g, 0.22),
-                lerp(0.96, c1.b, 0.22),
+                lerp(0.94, amb.r, 0.26),
+                lerp(0.95, amb.g, 0.26),
+                lerp(0.96, amb.b, 0.26),
             )
         } else {
-            Rgb::new(c1.r * 0.16, c1.g * 0.16, c1.b * 0.16)
+            Rgb::new(amb.r * 0.22, amb.g * 0.22, amb.b * 0.22)
         };
         p.toast_bg = lerp4_rgb(p.toast_bg, toast_tint, blend * 0.85);
         p.tint_scale = lerp(p.tint_scale, p.tint_scale.max(0.96), blend);
@@ -394,7 +512,7 @@ impl UiState {
         }
 
         // Smooth continuous cover rotation without whip-spinning on collapse/expand
-        let is_circle_always = self.cfg.theme.design().art == crate::theme::ArtStyle::Circle;
+        let is_circle_always = self.active_design().art == crate::theme::ArtStyle::Circle;
         if self.media.connected
             && self.media.playing
             && (self.expand_t < 0.25 || is_circle_always)
@@ -475,17 +593,17 @@ impl UiState {
             }
         }
 
-        // Smooth cover palette interpolation
-        let col_k = 1.0 - (-8.0 * dt).exp();
-        if self.cur_accent1.dist(self.target_accent1) > 0.004 {
-            self.cur_accent1 = self.cur_accent1.lerp(self.target_accent1, col_k);
+        // Snappy perceptual OKLab cover palette interpolation
+        let col_k = 1.0 - (-12.5 * dt).exp();
+        if self.cur_palette.max_dist(self.target_palette) > 0.003 {
+            self.cur_palette = self.cur_palette.lerp_oklab(self.target_palette, col_k);
         } else {
-            self.cur_accent1 = self.target_accent1;
+            self.cur_palette = self.target_palette;
         }
-        if self.cur_accent2.dist(self.target_accent2) > 0.004 {
-            self.cur_accent2 = self.cur_accent2.lerp(self.target_accent2, col_k);
+        if self.tint_pulse > 0.005 {
+            approach(&mut self.tint_pulse, 0.0, 5.2, dt);
         } else {
-            self.cur_accent2 = self.target_accent2;
+            self.tint_pulse = 0.0;
         }
 
         // Expire sheen sweep
@@ -508,75 +626,81 @@ impl UiState {
         let rx_on = self.cfg.reactive_level.is_enabled();
         let rx_gain = match self.cfg.reactive_level {
             crate::config::ReactiveLevel::Off => 0.0,
-            crate::config::ReactiveLevel::Subtle => 0.88,
-            crate::config::ReactiveLevel::Medium => 1.12,
-            crate::config::ReactiveLevel::High => 1.32,
+            crate::config::ReactiveLevel::Subtle => 0.74,
+            crate::config::ReactiveLevel::Medium => 0.90,
+            crate::config::ReactiveLevel::High => 1.04,
         };
         if media_playing && rx_on && self.raw_audio.has_fft {
             let raw = self.raw_audio;
-            // Snappy single-stage ballistics: instant attack on kicks/vocals, smooth gravity release
+            // Snappy studio ballistics: crisp attack + lively gravity release so bands visibly dance
+            // with generous headroom instead of lingering near 1.0.
             for i in 0..8 {
-                let tgt = (raw.bands[i] * rx_gain).clamp(0.0, 1.0);
-                let speed = if tgt > self.spec_bands[i] { 92.0 } else { 13.5 };
+                let scaled = raw.bands[i] * rx_gain;
+                let tgt = if scaled <= 0.80 {
+                    scaled.clamp(0.0, 1.0)
+                } else {
+                    (0.80 + 0.20 * (1.0 - (-(scaled - 0.80) * 3.2).exp())).clamp(0.0, 1.0)
+                };
+                let speed = if tgt > self.spec_bands[i] { 76.0 } else { 19.5 };
                 let k = 1.0 - (-speed * dt).exp();
                 self.spec_bands[i] += (tgt - self.spec_bands[i]) * k;
 
-                // Floating studio peak-hold caps
+                // Floating studio peak-hold caps stay clearly visible above dancing bars
                 if self.spec_bands[i] >= self.spec_peaks[i] {
                     self.spec_peaks[i] = self.spec_bands[i];
-                    self.spec_peak_hold[i] = 0.24;
+                    self.spec_peak_hold[i] = 0.22;
                 } else if self.spec_peak_hold[i] > 0.0 {
                     self.spec_peak_hold[i] = (self.spec_peak_hold[i] - dt).max(0.0);
                 } else {
-                    self.spec_peaks[i] = (self.spec_peaks[i] - 0.95 * dt).max(self.spec_bands[i]);
+                    self.spec_peaks[i] = (self.spec_peaks[i] - 1.15 * dt).max(self.spec_bands[i]);
                 }
             }
 
             // Map 8 real FFT bands directly onto the 5 Pill EQ channels (no triple-smoothing lag)
             let eq_targets = [
                 self.spec_bands[0],
-                self.spec_bands[1].max(self.spec_bands[2] * 0.92),
-                self.spec_bands[3].max(self.spec_bands[4] * 0.94),
-                self.spec_bands[5].max(self.spec_bands[6] * 0.92),
+                self.spec_bands[1].max(self.spec_bands[2] * 0.90),
+                self.spec_bands[3].max(self.spec_bands[4] * 0.92),
+                self.spec_bands[5].max(self.spec_bands[6] * 0.90),
                 self.spec_bands[6].max(self.spec_bands[7]),
             ];
             for i in 0..5 {
                 let tgt = eq_targets[i];
-                let speed = if tgt > self.eq_levels[i] { 110.0 } else { 16.0 };
+                let speed = if tgt > self.eq_levels[i] { 86.0 } else { 22.0 };
                 let k = 1.0 - (-speed * dt).exp();
                 self.eq_levels[i] += (tgt - self.eq_levels[i]) * k;
 
                 if self.eq_levels[i] >= self.eq_peaks[i] {
                     self.eq_peaks[i] = self.eq_levels[i];
-                    self.eq_peak_hold[i] = 0.22;
+                    self.eq_peak_hold[i] = 0.20;
                 } else if self.eq_peak_hold[i] > 0.0 {
                     self.eq_peak_hold[i] = (self.eq_peak_hold[i] - dt).max(0.0);
                 } else {
-                    self.eq_peaks[i] = (self.eq_peaks[i] - 0.95 * dt).max(self.eq_levels[i]);
+                    self.eq_peaks[i] = (self.eq_peaks[i] - 1.15 * dt).max(self.eq_levels[i]);
                 }
             }
 
             let bass_tgt = (raw.bass * rx_gain).clamp(0.0, 1.0);
-            let k_bass = 1.0 - (-if bass_tgt > self.audio_bass { 64.0 } else { 10.0 } * dt).exp();
+            let k_bass = 1.0 - (-if bass_tgt > self.audio_bass { 58.0 } else { 16.0 } * dt).exp();
             self.audio_bass += (bass_tgt - self.audio_bass) * k_bass;
 
             let treble_tgt = (raw.treble * rx_gain).clamp(0.0, 1.0);
-            let k_treb = 1.0 - (-if treble_tgt > self.audio_treble { 68.0 } else { 12.0 } * dt).exp();
+            let k_treb = 1.0 - (-if treble_tgt > self.audio_treble { 62.0 } else { 18.0 } * dt).exp();
             self.audio_treble += (treble_tgt - self.audio_treble) * k_treb;
 
             let beat_in = (raw.beat * rx_gain).clamp(0.0, 1.0);
             if beat_in > self.audio_beat {
-                self.audio_beat += (beat_in - self.audio_beat) * (1.0 - (-95.0 * dt).exp());
+                self.audio_beat += (beat_in - self.audio_beat) * (1.0 - (-90.0 * dt).exp());
             } else {
-                self.audio_beat *= (-8.5 * dt).exp();
+                self.audio_beat *= (-11.5 * dt).exp();
                 if self.audio_beat < 0.004 {
                     self.audio_beat = 0.0;
                 }
             }
 
             let avg_spec = self.spec_bands.iter().sum::<f32>() / 8.0;
-            let pk_target = (avg_spec * 0.65 + self.audio_beat * 0.65).clamp(0.0, 1.0);
-            let pk_speed = if pk_target > self.audio_peak { 60.0 } else { 12.0 };
+            let pk_target = (avg_spec * 0.58 + self.audio_beat * 0.42).clamp(0.0, 1.0);
+            let pk_speed = if pk_target > self.audio_peak { 52.0 } else { 16.0 };
             self.audio_peak += (pk_target - self.audio_peak) * (1.0 - (-pk_speed * dt).exp());
         } else if playing && rx_on && self.raw_audio.has_meter {
             // Fallback: stereo WASAPI session peak meter with dynamic expansion & beat delta
@@ -690,6 +814,36 @@ impl UiState {
             self.audio_beat *= 1.0 - k;
         }
 
+        // Tone-driven DMC5 Dante Style Charge (`S -> SS -> blazing SSS`):
+        // Tracks spectral brightness (low bass vs bright mids/guitars/vocals/treble) + energy + beats
+        // with smooth combo-meter attack & drain so you visibly watch the SSS gauge charge with the song's tone.
+        if media_playing && rx_on {
+            let b = self.spec_bands;
+            let low = b[0] + b[1];
+            let mid = b[2] + b[3] + b[4];
+            let high = b[5] + b[6] + b[7];
+            let sum = low + mid + high + 0.05;
+            let centroid = ((0.10 * low + 0.56 * mid + 1.18 * high) / sum).clamp(0.0, 1.0);
+            self.dante_tone += (centroid - self.dante_tone) * (1.0 - (-8.5 * dt).exp());
+
+            let drive = (self.audio_peak * 0.42
+                + mid * 0.16
+                + high * 0.28
+                + self.dante_tone * 0.34
+                + self.audio_beat * 0.42)
+                * rx_gain;
+            let style_target = ((drive - 0.20) / 0.78).clamp(0.05, 1.0);
+            let spd = if style_target > self.dante_style { 5.2 } else { 1.75 };
+            self.dante_style += (style_target - self.dante_style) * (1.0 - (-spd * dt).exp());
+            if self.audio_beat > 0.32 && drive > 0.56 {
+                self.dante_style = (self.dante_style + self.audio_beat * 0.055 * dt * 16.0).min(1.0);
+            }
+        } else {
+            let decay = 1.0 - (-6.0 * dt).exp();
+            self.dante_style *= 1.0 - decay;
+            self.dante_tone *= 1.0 - decay;
+        }
+
         let (surf_target_w, surf_target_h) = self.desired_surface_size(self.mode);
         let surface_needs_shrink = (self.surface_w - surf_target_w).abs() > 0.5
             || (self.surface_h - surf_target_h).abs() > 0.5;
@@ -783,9 +937,7 @@ impl UiState {
         {
             return true;
         }
-        if self.cur_accent1.dist(self.target_accent1) > 0.004
-            || self.cur_accent2.dist(self.target_accent2) > 0.004
-        {
+        if self.cur_palette.max_dist(self.target_palette) > 0.003 || self.tint_pulse > 0.015 {
             return true;
         }
         let mouse_delta = (self.mouse_x - self.smooth_mouse_x).abs()

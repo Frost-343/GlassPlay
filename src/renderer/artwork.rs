@@ -34,10 +34,16 @@ impl GlassRenderer {
                 + 0.06 * ui.pre_hover_t * (1.0 - ui.expand_t)
                 + 0.05 * ui.hover_amount(HitTarget::CardArt) * ui.expand_t
                 + beat_pulse;
-            let draw_w = base_w * art_scale;
-            let draw_h = base_h * art_scale;
+            let (hair_scale, hair_shift_x) = match design.art {
+                ArtStyle::TwinDrills => (lerp(0.80, 0.86, t_art), lerp(0.5, 1.8, t_art)),
+                ArtStyle::TwinRibbon => (lerp(0.86, 0.90, t_art), lerp(0.5, 1.0, t_art)),
+                ArtStyle::SidePonytail => (lerp(0.88, 0.92, t_art), lerp(1.8, 3.6, t_art)),
+                _ => (1.0, 0.0),
+            };
+            let draw_w = base_w * hair_scale * art_scale;
+            let draw_h = base_h * hair_scale * art_scale;
             let morph_art_rect = RectF::new(
-                base_x - (draw_w - base_w) * 0.5,
+                base_x + hair_shift_x - (draw_w - base_w) * 0.5,
                 base_y - (draw_h - base_h) * 0.5,
                 draw_w,
                 draw_h,
@@ -101,6 +107,164 @@ impl GlassRenderer {
                                 self.d2d_ctx.DrawLine(pt(x1 - arm, y1), pt(x1, y1), rbr, 1.5, None);
                                 self.d2d_ctx.DrawLine(pt(x1, y1), pt(x1, y1 - arm), rbr, 1.5, None);
                             }
+                            ArtStyle::TwinRibbon => {
+                                // Miku Unique Reactive Cover Aura: dual holographic teal/magenta rings + 4 orbiting concert nodes
+                                let t_r = ui.anim_epoch.elapsed().as_secs_f32();
+                                let r1 = draw_w * (0.56 + 0.10 * ui.audio_beat * rx_int).min(0.72);
+                                let r2 = draw_w * (0.64 + 0.12 * ui.audio_treble * rx_int).min(0.80);
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: r1, radiusY: r1 },
+                                    self.brush(rgb_a(f.c1, (0.62 * aura).min(0.86))),
+                                    1.3,
+                                    None,
+                                );
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: r2, radiusY: r2 },
+                                    self.brush(rgb_a(f.c2, (0.44 * aura).min(0.72))),
+                                    1.0,
+                                    None,
+                                );
+                                for k in 0..4usize {
+                                    let a = t_r * 2.2 + k as f32 * (PI * 0.5);
+                                    let nx = acx + a.cos() * r2;
+                                    let ny = acy + a.sin() * r2;
+                                    let col = if k % 2 == 0 { f.c1 } else { f.c2 };
+                                    self.d2d_ctx.FillEllipse(
+                                        &D2D1_ELLIPSE { point: pt(nx, ny), radiusX: 1.6, radiusY: 1.6 },
+                                        self.brush(rgb_a(col, (0.85 * aura).min(0.96))),
+                                    );
+                                }
+                            }
+                            ArtStyle::TwinDrills => {
+                                // Teto Unique Reactive Cover Aura: crimson-gold radial bloom + counter-spinning helical shockwave sparks
+                                let t_r = ui.anim_epoch.elapsed().as_secs_f32();
+                                let halo_r = draw_w * (0.72 + 0.24 * aura.min(1.1));
+                                let stops = [
+                                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(f.c1, halo_a * 0.95) },
+                                    D2D1_GRADIENT_STOP { position: 0.55, color: rgb_a(f.c2, halo_a * 0.42) },
+                                    D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(f.c2, 0.0) },
+                                ];
+                                if let Ok(rad) = self.create_radial_brush(pt(acx, acy), halo_r, halo_r, &stops) {
+                                    self.d2d_ctx.FillEllipse(
+                                        &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: halo_r, radiusY: halo_r },
+                                        &rad,
+                                    );
+                                }
+                                let ring_r = draw_w * (0.58 + 0.11 * ui.audio_beat * rx_int).min(0.76);
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: ring_r, radiusY: ring_r },
+                                    self.brush(rgb_a(f.c2, (0.64 * aura).min(0.88))),
+                                    1.25,
+                                    None,
+                                );
+                                // 3 golden chimera diamond sparks counter-orbiting faster on beats
+                                let ang0 = -t_r * 2.8;
+                                let d = (1.6 + 1.2 * ui.audio_beat * rx_int).min(3.2);
+                                let gbr = self.brush(rgb_a(f.c2, (0.86 * aura).min(0.98)));
+                                for k in 0..3usize {
+                                    let a = ang0 + k as f32 * (PI * 2.0 / 3.0);
+                                    let sx = acx + a.cos() * ring_r;
+                                    let sy = acy + a.sin() * ring_r;
+                                    self.fill_triangle(&self.d2d_ctx, pt(sx, sy - d), pt(sx + d, sy), pt(sx, sy + d), gbr);
+                                    self.fill_triangle(&self.d2d_ctx, pt(sx, sy - d), pt(sx, sy + d), pt(sx - d, sy), gbr);
+                                }
+                            }
+                            ArtStyle::SidePonytail => {
+                                // Neru Unique Reactive Cover Aura: incoming-call Keitai vibration sonar brackets (( [ ] ))
+                                let vib = (ui.audio_beat * rx_int).clamp(0.0, 1.2);
+                                let span = draw_h * 0.34;
+                                for ring in 0..2usize {
+                                    let rf = ring as f32;
+                                    let off = draw_w * 0.50 + 2.8 + rf * 3.6 + vib * (3.2 + rf * 2.4);
+                                    let col = if ring == 0 { f.c1 } else { f.c2 };
+                                    let alpha = ((0.78 - rf * 0.28) * aura).clamp(0.0, 0.92);
+                                    let br = self.brush(rgb_a(col, alpha));
+                                    let lw = if ring == 0 { 1.5 } else { 1.1 };
+                                    for side in [-1.0f32, 1.0f32] {
+                                        let bx = acx + side * off;
+                                        let in_x = bx - side * 2.4;
+                                        let hh = span * (1.0 - rf * 0.18);
+                                        self.d2d_ctx.DrawLine(pt(in_x, acy - hh), pt(bx, acy - hh * 0.55), br, lw, Some(&self.round_stroke));
+                                        self.d2d_ctx.DrawLine(pt(bx, acy - hh * 0.55), pt(bx, acy + hh * 0.55), br, lw, Some(&self.round_stroke));
+                                        self.d2d_ctx.DrawLine(pt(bx, acy + hh * 0.55), pt(in_x, acy + hh), br, lw, Some(&self.round_stroke));
+                                    }
+                                }
+                            }
+                            ArtStyle::YamatoSlash => {
+                                // Vergil Unique Reactive Cover Aura: 6 Spiral Swords Mirage Blades orbiting & flaring on beats
+                                let t_r = ui.anim_epoch.elapsed().as_secs_f32();
+                                let orbit_r = draw_w * (0.58 + 0.13 * ui.audio_beat * rx_int).min(0.78);
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: orbit_r * 0.92, radiusY: orbit_r * 0.92 },
+                                    self.brush(rgb_a(f.c1, (0.52 * aura).min(0.80))),
+                                    1.2,
+                                    None,
+                                );
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: orbit_r * 1.04, radiusY: orbit_r * 1.04 },
+                                    self.brush(rgb_a(f.c2, (0.36 * aura).min(0.65))),
+                                    0.9,
+                                    None,
+                                );
+                                for k in 0..6usize {
+                                    let a = t_r * 2.7 + k as f32 * (PI / 3.0);
+                                    let cos_a = a.cos();
+                                    let sin_a = a.sin();
+                                    let px = acx + cos_a * orbit_r;
+                                    let py = acy + sin_a * orbit_r;
+                                    let tip_x = px + cos_a * (5.8 + 4.0 * ui.audio_beat * rx_int);
+                                    let tip_y = py + sin_a * (5.8 + 4.0 * ui.audio_beat * rx_int);
+                                    let perp_x = -sin_a * 1.35;
+                                    let perp_y = cos_a * 1.35;
+                                    let col = if k % 2 == 0 { f.c1 } else { f.c2 };
+                                    self.fill_triangle(
+                                        &self.d2d_ctx,
+                                        pt(px + perp_x, py + perp_y),
+                                        pt(tip_x, tip_y),
+                                        pt(px - perp_x, py - perp_y),
+                                        self.brush(rgb_a(col, (0.88 * aura).min(0.99))),
+                                    );
+                                }
+                            }
+                            ArtStyle::DevilCrest => {
+                                // Dante Unique Reactive Cover Aura: Sin Devil Trigger fiery bloom + twin Royal Guard shock-rings + wing sparks
+                                let t_r = ui.anim_epoch.elapsed().as_secs_f32();
+                                let halo_r = draw_w * (0.72 + 0.30 * aura.min(1.18));
+                                let stops = [
+                                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(f.c1, halo_a) },
+                                    D2D1_GRADIENT_STOP { position: 0.56, color: rgb_a(f.c2, halo_a * 0.52) },
+                                    D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(f.c2, 0.0) },
+                                ];
+                                if let Ok(rad) = self.create_radial_brush(pt(acx, acy), halo_r, halo_r, &stops) {
+                                    self.d2d_ctx.FillEllipse(
+                                        &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: halo_r, radiusY: halo_r },
+                                        &rad,
+                                    );
+                                }
+                                let rg_r = draw_w * (0.55 + 0.17 * ui.audio_beat * rx_int).min(0.82);
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: rg_r, radiusY: rg_r },
+                                    self.brush(rgb_a(f.c2, (0.78 * aura).min(0.96))),
+                                    1.6,
+                                    None,
+                                );
+                                self.d2d_ctx.DrawEllipse(
+                                    &D2D1_ELLIPSE { point: pt(acx, acy), radiusX: rg_r * 0.88, radiusY: rg_r * 0.88 },
+                                    self.brush(rgba(1.0, 0.92, 0.72, (0.50 * aura).min(0.80))),
+                                    0.9,
+                                    None,
+                                );
+                                // Orbiting molten ember sparks around cover
+                                for k in 0..4usize {
+                                    let a = -t_r * 2.5 + k as f32 * (PI * 0.5);
+                                    let sx = acx + a.cos() * rg_r;
+                                    let sy = acy + a.sin() * rg_r;
+                                    self.d2d_ctx.FillEllipse(
+                                        &D2D1_ELLIPSE { point: pt(sx, sy), radiusX: 1.6, radiusY: 1.6 },
+                                        self.brush(rgba(1.0, 0.94, 0.76, (0.86 * aura).min(0.98))),
+                                    );
+                                }
+                            }
                             _ => {
                                 let halo_r = draw_w * (0.68 + 0.28 * aura.min(1.15));
                                 let stops = [
@@ -129,7 +293,7 @@ impl GlassRenderer {
                                 }
                                 if matches!(
                                     design.art,
-                                    ArtStyle::HeroFrame | ArtStyle::StellarOrb | ArtStyle::TwinRibbon
+                                    ArtStyle::HeroFrame | ArtStyle::StellarOrb
                                 ) {
                                     let ring_r = draw_w * (0.56 + 0.08 * ui.audio_beat);
                                     self.d2d_ctx.DrawEllipse(
@@ -165,12 +329,29 @@ impl GlassRenderer {
                 ArtStyle::TacReticle => (lerp(draw_w * 0.5, 3.0 * art_scale, t_art), t_art < 0.15),
                 ArtStyle::CrystalPortrait => (lerp(draw_w * 0.5, 11.0 * art_scale, t_art), t_art < 0.15),
                 ArtStyle::HeroFrame => (lerp(draw_w * 0.5, 7.0 * art_scale, t_art), t_art < 0.15),
-                ArtStyle::TwinRibbon => (lerp(draw_w * 0.5, 11.0 * art_scale, t_art), t_art < 0.15),
+                ArtStyle::TwinRibbon | ArtStyle::TwinDrills => {
+                    (lerp(draw_w * 0.5, 11.0 * art_scale, t_art), t_art < 0.15)
+                }
+                ArtStyle::SidePonytail => {
+                    (lerp(draw_w * 0.5, 10.0 * art_scale, t_art), t_art < 0.15)
+                }
+                ArtStyle::YamatoSlash | ArtStyle::DevilCrest => {
+                    (lerp(draw_w * 0.5, 7.0 * art_scale, t_art), t_art < 0.15)
+                }
                 ArtStyle::Squircle => (lerp(draw_w * 0.5, 13.0 * art_scale, t_art), t_art < 0.08),
             };
-            // Hatsune Miku animated twin-tails sweeping behind/flanking the cover (visible in Pill & Card!)
-            if design.art == ArtStyle::TwinRibbon {
-                self.draw_miku_twintails(morph_art_rect, t_art, ui, f.c1, f.c2);
+            // Animated character hair silhouettes sweeping behind/flanking the cover (Pill & Card!)
+            match design.art {
+                ArtStyle::TwinRibbon => {
+                    self.draw_miku_twintails(morph_art_rect, t_art, ui, f.c1, f.c2);
+                }
+                ArtStyle::TwinDrills => {
+                    self.draw_teto_twindrills(morph_art_rect, t_art, ui, f.c1, f.c2);
+                }
+                ArtStyle::SidePonytail => {
+                    self.draw_neru_ponytail(morph_art_rect, t_art, ui, f.c1, f.c2);
+                }
+                _ => {}
             }
             let angle_deg = if self.art_bitmap.is_some() && art_is_circle {
                 ui.art_angle_deg
@@ -375,7 +556,7 @@ impl GlassRenderer {
 
             // Delicate Liquid Glass top specular edge highlight for Squircle / Circle artwork
             if matches!(art_style, ArtStyle::Squircle | ArtStyle::Circle) && rect.w > 18.0 {
-                let light = ui.cfg.theme.is_light();
+                let light = ui.active_is_light();
                 if is_circle {
                     let spec = D2D1_ELLIPSE {
                         point: pt(cx, cy - rect.h * 0.28),
@@ -420,12 +601,16 @@ impl GlassRenderer {
                 ArtStyle::TacReticle => (rgb_a(ui.effective_accent(), 0.75), 1.3),
                 ArtStyle::CrystalPortrait => (rgba(1.0, 1.0, 1.0, 0.92), 1.65),
                 ArtStyle::HeroFrame => (rgb_a(ui.effective_accent(), 0.92), 1.75),
-                ArtStyle::TwinRibbon => (rgb_a(ui.effective_accent(), 0.92), 1.55),
+                ArtStyle::TwinRibbon | ArtStyle::TwinDrills | ArtStyle::SidePonytail => {
+                    (rgb_a(ui.effective_accent(), 0.92), 1.55)
+                }
+                ArtStyle::YamatoSlash => (rgb_a(ui.effective_accent(), 0.94), 1.5),
+                ArtStyle::DevilCrest => (rgb_a(ui.effective_accent(), 0.94), 1.6),
                 ArtStyle::Circle => (rgba(1.0, 1.0, 1.0, 0.82), 1.5),
                 ArtStyle::Vinyl => (rgb_a(ui.effective_accent(), 0.65), 1.3),
                 ArtStyle::Framed => (rgba(1.0, 1.0, 1.0, 0.32), 1.0),
                 ArtStyle::Squircle => (
-                    if ui.cfg.theme.is_light() {
+                    if ui.active_is_light() {
                         rgba(1.0, 1.0, 1.0, 0.72)
                     } else {
                         rgba(1.0, 1.0, 1.0, 0.42)
@@ -806,6 +991,195 @@ impl GlassRenderer {
                         self.d2d_ctx.SetTransform(&Matrix3x2::identity());
                     }
                 }
+                ArtStyle::TwinDrills => {
+                    // Kasane Teto reference details: curved top ahoge (cowlick) + sleek UTAU headphone cups
+                    let (c1, c2) = ui.effective_palette();
+                    let w = rect.w;
+                    let h = rect.h;
+                    let cx = rect.x + w * 0.5;
+                    let s = (w / 54.0).clamp(0.45, 1.35);
+                    let outline_c = rgba(0.18, 0.03, 0.07, 0.88);
+
+                    // 1. Iconic curved crimson ahoge (cowlick) springing from top center of cover
+                    let ah_h = if is_circle { (h * 0.14).clamp(3.0, 4.6) } else { (h * 0.125).clamp(5.6, 8.2) };
+                    let ah_w = ah_h * 1.15;
+                    let ax = cx + w * 0.02;
+                    let ay = rect.y + 0.6;
+                    if let Ok(ah_g) = self.d2d_factory.CreatePathGeometry() {
+                        if let Ok(sink) = ah_g.Open() {
+                            sink.BeginFigure(pt(ax - 1.3 * s, ay), D2D1_FIGURE_BEGIN_FILLED);
+                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                                point1: pt(ax - 1.0 * s, ay - ah_h * 0.85),
+                                point2: pt(ax + ah_w * 0.52, ay - ah_h * 1.18),
+                                point3: pt(ax + ah_w, ay - ah_h * 0.52),
+                            });
+                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                                point1: pt(ax + ah_w * 0.55, ay - ah_h * 0.78),
+                                point2: pt(ax + 1.0 * s, ay - ah_h * 0.50),
+                                point3: pt(ax + 1.4 * s, ay),
+                            });
+                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                            if sink.Close().is_ok() {
+                                self.d2d_ctx.FillGeometry(&ah_g, self.brush(rgb_a(c1, 0.98)), None);
+                                self.d2d_ctx.DrawGeometry(&ah_g, self.brush(outline_c), (0.72 * s).clamp(0.5, 0.85), None);
+                            }
+                        }
+                    }
+
+                    // 2. Subtle UTAU dark-plum/crimson headphone cups tucked on the lower-mid sides (as in reference)
+                    let cup_w = (w * 0.075).clamp(2.4, 4.4);
+                    let cup_h = (h * 0.25).clamp(7.0, 14.5);
+                    let cup_y = rect.y + h * 0.46;
+                    let cup_col = c1.lerp(crate::palette::Rgb::new(0.32, 0.10, 0.36), 0.58);
+                    for side in [-1.0f32, 1.0f32] {
+                        let hx = cx + side * (w * 0.50 - cup_w * 0.15);
+                        let rr = rounded_rect(
+                            RectF::new(hx - cup_w * 0.5, cup_y - cup_h * 0.5, cup_w, cup_h),
+                            cup_w * 0.5,
+                        );
+                        self.d2d_ctx.FillRoundedRectangle(&rr, self.brush(rgb_a(cup_col, 0.94)));
+                        self.d2d_ctx.DrawRoundedRectangle(&rr, self.brush(outline_c), 0.85, None);
+                        // Tiny metallic highlight pip on headphone cup
+                        self.d2d_ctx.FillRoundedRectangle(
+                            &rounded_rect(
+                                RectF::new(hx - cup_w * 0.22, cup_y - cup_h * 0.24, cup_w * 0.44, cup_h * 0.48),
+                                cup_w * 0.22,
+                            ),
+                            self.brush(rgb_a(c2, 0.65)),
+                        );
+                    }
+                }
+                ArtStyle::SidePonytail => {
+                    // Akita Neru iconic single black/yellow angled hair-clip on the left + flip-phone LED on right
+                    let (c1, c2) = ui.effective_palette();
+                    let w = rect.w;
+                    let h = rect.h;
+                    let cx = rect.x + w * 0.5;
+                    let cw = if is_circle {
+                        (w * 0.135).clamp(3.4, 4.8)
+                    } else {
+                        (w * 0.105).clamp(5.2, 7.2)
+                    };
+                    let ch = cw * 1.65;
+                    let clip_y = if is_circle {
+                        rect.y + h * 0.17
+                    } else {
+                        rect.y + h * 0.09
+                    };
+                    let hx = cx - if is_circle { w * 0.42 } else { w * 0.46 };
+                    let hy = clip_y;
+                    let rot = Matrix3x2::rotation(-34.0, hx, hy);
+                    self.d2d_ctx.SetTransform(&rot);
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(
+                            RectF::new(hx - cw * 0.5 - 1.0, hy - ch * 0.5 - 1.0, cw + 2.0, ch + 2.0),
+                            1.6,
+                        ),
+                        self.brush(rgb_a(c1, 0.30)),
+                    );
+                    let frame_r = rounded_rect(RectF::new(hx - cw * 0.5, hy - ch * 0.5, cw, ch), 1.1);
+                    self.d2d_ctx.FillRoundedRectangle(&frame_r, self.brush(rgba(0.06, 0.06, 0.08, 0.98)));
+                    self.d2d_ctx.DrawRoundedRectangle(&frame_r, self.brush(rgb_a(c1, 0.98)), 1.35, None);
+                    // Inner amber backlit bar inside hair-clip
+                    let slot_w = (cw * 0.34).max(1.1);
+                    let slot_h = (ch * 0.54).max(2.0);
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &rounded_rect(RectF::new(hx - slot_w * 0.5, hy - slot_h * 0.5, slot_w, slot_h), 0.5),
+                        self.brush(rgb_a(c2, 0.92)),
+                    );
+                    self.d2d_ctx.SetTransform(&Matrix3x2::identity());
+
+                    // Miniature flip-phone antenna LED pip on opposite upper-right corner
+                    let lx = cx + if is_circle { w * 0.38 } else { w * 0.42 };
+                    let ly = clip_y + 1.0;
+                    let led_r = if is_circle { 1.7 } else { 2.1 } + ui.audio_beat * ui.reactive_intensity() * 0.7;
+                    self.d2d_ctx.FillEllipse(
+                        &D2D1_ELLIPSE { point: pt(lx, ly), radiusX: led_r + 1.5, radiusY: led_r + 1.5 },
+                        self.brush(rgb_a(c2, 0.32)),
+                    );
+                    self.d2d_ctx.FillEllipse(
+                        &D2D1_ELLIPSE { point: pt(lx, ly), radiusX: led_r, radiusY: led_r },
+                        self.brush(rgb_a(c1, 0.98)),
+                    );
+                }
+                ArtStyle::YamatoSlash => {
+                    // Vergil Iconic Cover Frame: Forged Yamato steel double-bevel + tapered SDT crystal blade-spurs + 4-pt katana glint + gold Tsuba clasps
+                    let (c1, c2) = ui.effective_palette();
+                    let sl = (rect.w * 0.27).clamp(7.0, 15.5);
+                    let br1 = self.brush(rgb_a(c1, 0.98));
+                    let br2 = self.brush(rgb_a(c2, 0.96));
+                    let brw = self.brush(rgba(0.97, 0.99, 1.0, 0.98));
+                    let brg = self.brush(rgba(0.94, 0.81, 0.44, 0.95));
+
+                    // Crisp inner mirror-steel hairline bevel inside cover border
+                    let in_r = RectF::new(rect.x + 1.8, rect.y + 1.8, (rect.w - 3.6).max(4.0), (rect.h - 3.6).max(4.0));
+                    self.d2d_ctx.DrawRoundedRectangle(
+                        &rounded_rect(in_r, (radius - 1.5).max(1.5)),
+                        self.brush(rgba(0.90, 0.97, 1.0, 0.40)),
+                        0.8,
+                        None,
+                    );
+
+                    // Top-left tapered spectral-cyan Yamato blade-spur + white razor core + 4-pt katana star glint
+                    self.fill_triangle(
+                        &self.d2d_ctx,
+                        pt(rect.x - 2.5, rect.y + sl),
+                        pt(rect.x - 2.4, rect.y - 2.4),
+                        pt(rect.x + sl, rect.y - 2.5),
+                        self.brush(rgb_a(c1, 0.28)),
+                    );
+                    self.d2d_ctx.DrawLine(pt(rect.x - 2.2, rect.y + sl), pt(rect.x + sl, rect.y - 2.2), br1, 2.5, Some(&self.round_stroke));
+                    self.d2d_ctx.DrawLine(pt(rect.x - 0.8, rect.y + sl * 0.84), pt(rect.x + sl * 0.84, rect.y - 0.8), brw, 1.0, Some(&self.round_stroke));
+                    // 4-point katana lens-glint star at top-left slash intersection
+                    let gx_s = rect.x + sl * 0.36;
+                    let gy_s = rect.y + sl * 0.36 - 1.2;
+                    let gs = (rect.w * 0.085).clamp(2.4, 4.6);
+                    self.d2d_ctx.DrawLine(pt(gx_s - gs, gy_s), pt(gx_s + gs, gy_s), brw, 0.9, None);
+                    self.d2d_ctx.DrawLine(pt(gx_s, gy_s - gs), pt(gx_s, gy_s + gs), brw, 0.9, None);
+
+                    // Bottom-right tapered Sin Devil Trigger royal-violet counter-slash + white core
+                    self.fill_triangle(
+                        &self.d2d_ctx,
+                        pt(rect.right() - sl, rect.bottom() + 2.5),
+                        pt(rect.right() + 2.4, rect.bottom() + 2.4),
+                        pt(rect.right() + 2.5, rect.bottom() - sl),
+                        self.brush(rgb_a(c2, 0.28)),
+                    );
+                    self.d2d_ctx.DrawLine(pt(rect.right() - sl, rect.bottom() + 2.2), pt(rect.right() + 2.2, rect.bottom() - sl), br2, 2.5, Some(&self.round_stroke));
+                    self.d2d_ctx.DrawLine(pt(rect.right() - sl * 0.84, rect.bottom() + 0.8), pt(rect.right() + 0.8, rect.bottom() - sl * 0.84), brw, 1.0, Some(&self.round_stroke));
+
+                    // Antique gold Yamato Tsuba corner clasps + corner studs at top-right & bottom-left
+                    let arm = (rect.w * 0.14).clamp(3.6, 7.6);
+                    self.d2d_ctx.DrawLine(pt(rect.right() - arm, rect.y - 0.9), pt(rect.right() + 0.9, rect.y - 0.9), brg, 1.5, None);
+                    self.d2d_ctx.DrawLine(pt(rect.right() + 0.9, rect.y - 0.9), pt(rect.right() + 0.9, rect.y + arm), brg, 1.5, None);
+                    self.d2d_ctx.DrawLine(pt(rect.x - 0.9, rect.bottom() - arm), pt(rect.x - 0.9, rect.bottom() + 0.9), brg, 1.5, None);
+                    self.d2d_ctx.DrawLine(pt(rect.x - 0.9, rect.bottom() + 0.9), pt(rect.x + arm, rect.bottom() + 0.9), brg, 1.5, None);
+                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(rect.right() + 0.5, rect.y - 0.5), radiusX: 1.35, radiusY: 1.35 }, brg);
+                    self.d2d_ctx.FillEllipse(&D2D1_ELLIPSE { point: pt(rect.x - 0.5, rect.bottom() + 0.5), radiusX: 1.35, radiusY: 1.35 }, brg);
+
+                    // Expanded Card: gleaming Yamato katana-crest diamond pips centered on top & bottom rim
+                    if ui.expand_t > 0.45 {
+                        let ca = smoothstep(0.45, 0.95, ui.expand_t);
+                        let cx = rect.x + rect.w * 0.5;
+                        let top_br = self.brush(rgb_a(c1, 0.95 * ca));
+                        let bot_br = self.brush(rgb_a(c2, 0.95 * ca));
+                        self.fill_triangle(&self.d2d_ctx, pt(cx - 4.6, rect.y - 0.5), pt(cx, rect.y - 3.6), pt(cx + 4.6, rect.y - 0.5), top_br);
+                        self.fill_triangle(&self.d2d_ctx, pt(cx - 4.6, rect.bottom() + 0.5), pt(cx, rect.bottom() + 3.6), pt(cx + 4.6, rect.bottom() + 0.5), bot_br);
+                    }
+                }
+                ArtStyle::DevilCrest => {
+                    // Dante: twin crimson-magma Devil Trigger wing/horn corner spurs framing the cover
+                    let (c1, c2) = ui.effective_palette();
+                    let sp = (rect.w * 0.16).clamp(4.2, 9.5);
+                    let c1_br = self.brush(rgb_a(c1, 0.98));
+                    let c2_br = self.brush(rgb_a(c2, 0.94));
+                    // Upper-left & upper-right gothic demonic spurs
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.x - 1.5, rect.y + sp), pt(rect.x - 2.0, rect.y - 2.2), pt(rect.x + sp, rect.y - 1.2), c1_br);
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.right() + 1.5, rect.y + sp), pt(rect.right() + 2.0, rect.y - 2.2), pt(rect.right() - sp, rect.y - 1.2), c1_br);
+                    // Lower ember corner fangs
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.x - 1.0, rect.bottom() - sp * 0.7), pt(rect.x - 1.2, rect.bottom() + 1.4), pt(rect.x + sp * 0.7, rect.bottom() + 1.0), c2_br);
+                    self.fill_triangle(&self.d2d_ctx, pt(rect.right() + 1.0, rect.bottom() - sp * 0.7), pt(rect.right() + 1.2, rect.bottom() + 1.4), pt(rect.right() - sp * 0.7, rect.bottom() + 1.0), c2_br);
+                }
                 _ => {}
             }
         }
@@ -859,11 +1233,11 @@ impl GlassRenderer {
                     0.0
                 };
 
-                // Narrow root anchored right inside the tilted hair-clip
-                let rx = cx + side * (w * 0.43);
+                // Narrow root anchored cleanly at the outer side of the cover (|[Caratula]|)
+                let rx = cx + side * (w * 0.49);
                 let ry = rect.y + h * lerp(0.16, 0.08, t_art);
-                // Main slender ribbon sweeps gently out then curls gracefully INWARD at the tip (reference pose!)
-                let tip_x = cx + side * (w * 0.50 + flare * 0.42) + sway;
+                // Main slender ribbon sweeps gently out then curls gracefully INWARD at the tip
+                let tip_x = cx + side * (w * 0.50 + flare * 0.48) + sway;
                 let tip_y = rect.bottom() + drop;
 
                 // 1. Delicate outer fluttering wisp splitting outward (classic anime light strand)
@@ -981,6 +1355,372 @@ impl GlassRenderer {
                                 Some(&self.round_stroke),
                             );
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Draws Kasane Teto's iconic wide-mouth hollow inverted-cone twin-drills (`\ /` V-angle):
+    /// wide open dark-hollow oval funnel at the top, 5 tightly stacked tapering cylindrical spiral rings,
+    /// cylindrical rose-pink specular shading, and a playful corkscrew curl dangling at the bottom tip.
+    fn draw_teto_twindrills(
+        &self,
+        rect: RectF,
+        t_art: f32,
+        ui: &UiState,
+        c1: crate::palette::Rgb,
+        _c2: crate::palette::Rgb,
+    ) {
+        let w = rect.w;
+        let h = rect.h;
+        let cx = rect.x + w * 0.5;
+        let s = (w / 54.0).clamp(0.42, 1.40);
+        let t = ui.anim_epoch.elapsed().as_secs_f32();
+        let rx_b = ui.audio_beat * ui.reactive_intensity();
+
+        // Cylindrical anime crimson shading (deep inner -> glossy bright rose band -> rich crimson outer)
+        let hi_col = c1.lerp(crate::palette::Rgb::new(1.0, 0.86, 0.90), 0.42);
+        let mid_col = c1;
+        let shade_col = c1.lerp(crate::palette::Rgb::new(0.24, 0.03, 0.08), 0.52);
+        let cavity_dark = c1.lerp(crate::palette::Rgb::new(0.10, 0.01, 0.04), 0.82);
+        let cavity_mid = c1.lerp(crate::palette::Rgb::new(0.28, 0.03, 0.09), 0.60);
+
+        // Wide inverted-cone dimensions sized to flank BOTH sides cleanly outside |[Caratula]|
+        let max_rx = lerp((w * 0.175).clamp(3.1, 4.7), (w * 0.172).clamp(7.4, 10.8), t_art);
+        let drill_len = lerp((h * 0.78).clamp(15.0, 22.0), (h * 0.80).clamp(36.0, 56.0), t_art);
+
+        unsafe {
+            let outline_c = rgba(0.16, 0.02, 0.06, 0.90);
+            let outline_w = (0.78 * s).clamp(0.50, 0.92);
+            let cav_br = self.brush(rgb_a(cavity_dark, 0.97));
+
+            for side in [-1.0f32, 1.0f32] {
+                let swing = if ui.media.playing {
+                    (t * 2.5 + side * 0.9).sin() * 2.0 - side * (rx_b * 2.0).min(2.8)
+                } else {
+                    0.0
+                };
+                let bob = if ui.media.playing {
+                    (t * 3.0 + side * 0.7).cos() * (0.60 * s) + (rx_b * 1.0 * s).min(1.5)
+                } else {
+                    0.0
+                };
+
+                // Position the ENTIRE wide hollow-mouth drill beside |[Caratula]| (inner edge kisses cover!)
+                // Gentle `\ /` V-tilt keeps all 5 rings + tip 100% visible alongside the cover.
+                let top_x = cx + side * (w * 0.50 + max_rx * 0.96);
+                let top_y = rect.y + h * lerp(0.15, 0.12, t_art) + bob * 0.35;
+                let tilt_deg = side * lerp(6.5, 7.5, t_art) + swing;
+
+                let rot = Matrix3x2::rotation(tilt_deg, top_x, top_y);
+                self.d2d_ctx.SetTransform(&rot);
+
+                // Cylindrical horizontal gradient across each spiral ring (bright highlight slightly toward outer side)
+                let ring_stops = if side < 0.0 {
+                    [
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(shade_col, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 0.32, color: rgb_a(hi_col, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 0.66, color: rgb_a(mid_col, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(shade_col, 0.99) },
+                    ]
+                } else {
+                    [
+                        D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(shade_col, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 0.34, color: rgb_a(mid_col, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 0.68, color: rgb_a(hi_col, 0.99) },
+                        D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(shade_col, 0.99) },
+                    ]
+                };
+
+                // 1. Playful small S-curved corkscrew tip dangling at the bottom of the drill
+                let tip_y0 = top_y + drill_len * 0.86;
+                let tip_y1 = top_y + drill_len * 1.08;
+                let tip_w = (max_rx * 0.24).max(1.2);
+                if let Ok(tg) = self.d2d_factory.CreatePathGeometry() {
+                    if let Ok(sink) = tg.Open() {
+                        sink.BeginFigure(pt(top_x - side * tip_w * 0.5, tip_y0), D2D1_FIGURE_BEGIN_FILLED);
+                        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                            point1: pt(top_x + side * tip_w * 1.3, tip_y0 + (tip_y1 - tip_y0) * 0.32),
+                            point2: pt(top_x + side * tip_w * 1.1, tip_y0 + (tip_y1 - tip_y0) * 0.80),
+                            point3: pt(top_x - side * tip_w * 0.85, tip_y1),
+                        });
+                        sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                            point1: pt(top_x + side * tip_w * 0.25, tip_y0 + (tip_y1 - tip_y0) * 0.72),
+                            point2: pt(top_x - side * tip_w * 0.15, tip_y0 + (tip_y1 - tip_y0) * 0.35),
+                            point3: pt(top_x - side * tip_w * 0.5, tip_y0),
+                        });
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        if sink.Close().is_ok() {
+                            self.d2d_ctx.FillGeometry(&tg, self.brush(rgb_a(mid_col, 0.98)), None);
+                            self.d2d_ctx.DrawGeometry(&tg, self.brush(outline_c), outline_w * 0.9, None);
+                        }
+                    }
+                }
+
+                // 2. Five tightly stacked horizontal-curved tapering spiral rings (drawn bottom -> top!)
+                // Each tuple: (y_top_frac, y_bot_frac, top_rx_mult, bot_rx_mult, show_hollow_gap)
+                let rings: [(f32, f32, f32, f32, bool); 5] = [
+                    (0.71, 0.90, 0.42, 0.28, true),  // Ring 5 (bottom tight loop)
+                    (0.54, 0.75, 0.58, 0.42, true),  // Ring 4 (lower-mid spiral)
+                    (0.36, 0.58, 0.74, 0.58, false), // Ring 3 (middle band)
+                    (0.18, 0.40, 0.88, 0.74, false), // Ring 2 (upper band)
+                    (0.00, 0.23, 1.00, 0.88, false), // Ring 1 (widest top collar around hollow mouth)
+                ];
+
+                for &(yt_f, yb_f, rw_t, rw_b, hollow_gap) in &rings {
+                    let y0 = top_y + drill_len * yt_f;
+                    let y1 = top_y + drill_len * yb_f;
+                    let rh = y1 - y0;
+                    let rx_t = max_rx * rw_t;
+                    let rx_b = max_rx * rw_b;
+                    let bow = (rx_b * 0.30).max(1.2); // downward cylindrical smile curve of each ring
+
+                    // Small dark hollow interior shadow peeking beneath the looser bottom rings (like reference!)
+                    if hollow_gap {
+                        self.d2d_ctx.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: pt(top_x, y1 - rh * 0.08),
+                                radiusX: rx_b * 0.82,
+                                radiusY: (bow * 0.85).max(1.0),
+                            },
+                            cav_br,
+                        );
+                    }
+
+                    // Plump curved cylindrical ribbon ring
+                    if let Ok(rg) = self.d2d_factory.CreatePathGeometry() {
+                        if let Ok(sink) = rg.Open() {
+                            sink.BeginFigure(pt(top_x - rx_t, y0), D2D1_FIGURE_BEGIN_FILLED);
+                            // Gently curved top seam (matching cylindrical perspective)
+                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                                point1: pt(top_x - rx_t * 0.45, y0 + bow * 0.75),
+                                point2: pt(top_x + rx_t * 0.45, y0 + bow * 0.75),
+                                point3: pt(top_x + rx_t, y0),
+                            });
+                            // Rounded right outer shoulder tapering slightly inward to bottom seam
+                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                                point1: pt(top_x + rx_t * 1.06, y0 + rh * 0.42),
+                                point2: pt(top_x + rx_b * 1.06, y1 - rh * 0.22),
+                                point3: pt(top_x + rx_b, y1),
+                            });
+                            // Convex downward bottom lip wrapping across front of cone
+                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                                point1: pt(top_x + rx_b * 0.48, y1 + bow),
+                                point2: pt(top_x - rx_b * 0.48, y1 + bow),
+                                point3: pt(top_x - rx_b, y1),
+                            });
+                            // Rounded left outer shoulder returning to top seam
+                            sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                                point1: pt(top_x - rx_b * 1.06, y1 - rh * 0.22),
+                                point2: pt(top_x - rx_t * 1.06, y0 + rh * 0.42),
+                                point3: pt(top_x - rx_t, y0),
+                            });
+                            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                            if sink.Close().is_ok() {
+                                if let Ok(rbr) = self.create_linear_brush(
+                                    pt(top_x - rx_t, y0),
+                                    pt(top_x + rx_t, y0),
+                                    &ring_stops,
+                                ) {
+                                    self.d2d_ctx.FillGeometry(&rg, &rbr, None);
+                                }
+                                self.d2d_ctx.DrawGeometry(&rg, self.brush(outline_c), outline_w, None);
+                            }
+                        }
+                    }
+
+                    // Delicate glossy rose-white highlight streak on each ring's rounded front face
+                    let hx = top_x + side * rx_b * 0.22;
+                    self.d2d_ctx.DrawLine(
+                        pt(hx - rx_b * 0.22, y0 + rh * 0.56),
+                        pt(hx + rx_b * 0.22, y0 + rh * 0.62),
+                        self.brush(rgba(1.0, 0.92, 0.94, 0.46)),
+                        (0.85 * s).clamp(0.5, 1.05),
+                        Some(&self.round_stroke),
+                    );
+                }
+
+                // 3. Iconic WIDE OPEN HOLLOW OVAL MOUTH at the top of Teto's inverted-cone drill!
+                let mouth_ry = (max_rx * 0.34).max(1.3);
+                let outer_mouth = D2D1_ELLIPSE {
+                    point: pt(top_x, top_y),
+                    radiusX: max_rx,
+                    radiusY: mouth_ry,
+                };
+                self.d2d_ctx.FillEllipse(&outer_mouth, self.brush(rgb_a(mid_col, 0.99)));
+                self.d2d_ctx.DrawEllipse(&outer_mouth, self.brush(outline_c), outline_w, None);
+
+                // Recessed dark burgundy hollow funnel interior
+                let inner_mouth = D2D1_ELLIPSE {
+                    point: pt(top_x, top_y + mouth_ry * 0.05),
+                    radiusX: max_rx * 0.77,
+                    radiusY: mouth_ry * 0.62,
+                };
+                let cav_stops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(cavity_dark, 0.98) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(cavity_mid, 0.96) },
+                ];
+                if let Ok(cbr) = self.create_linear_brush(
+                    pt(top_x, top_y - mouth_ry * 0.6),
+                    pt(top_x, top_y + mouth_ry * 0.6),
+                    &cav_stops,
+                ) {
+                    self.d2d_ctx.FillEllipse(&inner_mouth, &cbr);
+                } else {
+                    self.d2d_ctx.FillEllipse(&inner_mouth, cav_br);
+                }
+                self.d2d_ctx.DrawEllipse(&inner_mouth, self.brush(outline_c), outline_w * 0.75, None);
+
+                self.d2d_ctx.SetTransform(&Matrix3x2::identity());
+            }
+        }
+    }
+
+    /// Draws Akita Neru's iconic long asymmetric electric-yellow side-ponytail sweeping off the left side
+    /// of the cover, keeping the right side clean and balanced (zero overlap in Pill and Card).
+    fn draw_neru_ponytail(
+        &self,
+        rect: RectF,
+        t_art: f32,
+        ui: &UiState,
+        c1: crate::palette::Rgb,
+        c2: crate::palette::Rgb,
+    ) {
+        let w = rect.w;
+        let h = rect.h;
+        let cx = rect.x + w * 0.5;
+        let s = (w / 54.0).clamp(0.42, 1.40);
+        let flare = lerp((w * 0.18).clamp(4.2, 6.0), (w * 0.175).clamp(8.8, 11.2), t_art);
+        let drop = lerp((h * 0.085).clamp(1.7, 2.8), (h * 0.09).clamp(4.2, 6.0), t_art);
+        let t = ui.anim_epoch.elapsed().as_secs_f32();
+        let rx_b = ui.audio_beat * ui.reactive_intensity();
+        let beat_flare = (rx_b * 1.5 * s).min(2.2);
+
+        let hi_col = c1.lerp(crate::palette::Rgb::new(1.0, 1.0, 0.92), 0.38);
+        let mid_col = c1;
+        let tip_col = c1.lerp(c2, 0.52);
+
+        let tail_stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(hi_col, 0.99) },
+            D2D1_GRADIENT_STOP { position: 0.52, color: rgb_a(mid_col, 0.98) },
+            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(tip_col, 0.96) },
+        ];
+        let wisp_stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: rgb_a(hi_col, 0.92) },
+            D2D1_GRADIENT_STOP { position: 1.0, color: rgb_a(tip_col, 0.80) },
+        ];
+
+        unsafe {
+            let outline_c = rgba(0.14, 0.11, 0.02, 0.80);
+            let shine_c = rgba(1.0, 1.0, 0.90, 0.72);
+            let side = -1.0f32; // Iconic left side-ponytail!
+            let sway = if ui.media.playing {
+                (t * 2.5).sin() * (1.25 * s) - beat_flare * 0.6
+            } else {
+                0.0
+            };
+
+            let rx = cx + side * (w * 0.49);
+            let ry = rect.y + h * lerp(0.17, 0.09, t_art);
+            let tip_x = cx + side * (w * 0.50 + flare * 0.48) + sway;
+            let tip_y = rect.bottom() + drop;
+
+            // 1. Sleek outer fluttering yellow lock
+            if let Ok(wisp_geom) = self.d2d_factory.CreatePathGeometry() {
+                if let Ok(sink) = wisp_geom.Open() {
+                    let wt_x = cx + side * (w * 0.50 + flare * 1.02) + sway * 1.15;
+                    let wt_y = rect.y + h * 0.82 + drop * 0.40;
+                    sink.BeginFigure(pt(rx, ry + 0.8 * s), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(cx + side * (w * 0.50 + flare * 0.86), rect.y + h * 0.14),
+                        point2: pt(cx + side * (w * 0.50 + flare * 1.08) + sway * 0.55, rect.y + h * 0.54),
+                        point3: pt(wt_x, wt_y),
+                    });
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(cx + side * (w * 0.50 + flare * 0.68) + sway * 0.35, rect.y + h * 0.56),
+                        point2: pt(cx + side * (w * 0.50 + flare * 0.46), rect.y + h * 0.24),
+                        point3: pt(rx, ry + 3.2 * s),
+                    });
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    if sink.Close().is_ok() {
+                        if let Ok(wbr) = self.create_linear_brush(pt(rx, ry), pt(wt_x, wt_y), &wisp_stops) {
+                            self.d2d_ctx.FillGeometry(&wisp_geom, &wbr, None);
+                        }
+                        self.d2d_ctx.DrawGeometry(&wisp_geom, self.brush(outline_c), (0.68 * s).clamp(0.5, 0.82), None);
+                    }
+                }
+            }
+
+            // 2. Main fuller long side-ponytail sweep
+            if let Ok(geom) = self.d2d_factory.CreatePathGeometry() {
+                if let Ok(sink) = geom.Open() {
+                    sink.BeginFigure(pt(rx, ry), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(cx + side * (w * 0.50 + flare * 0.84), rect.y + h * 0.10),
+                        point2: pt(cx + side * (w * 0.50 + flare * 0.98) + sway * 0.55, rect.y + h * 0.68),
+                        point3: pt(tip_x, tip_y),
+                    });
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(cx + side * (w * 0.50 + flare * 0.26) + sway * 0.25, rect.y + h * 0.66),
+                        point2: pt(cx + side * (w * 0.50 + flare * 0.22), rect.y + h * 0.24),
+                        point3: pt(rx - side * 0.6 * s, ry + 4.2 * s),
+                    });
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    if sink.Close().is_ok() {
+                        if let Ok(tbr) = self.create_linear_brush(pt(rx, ry), pt(tip_x, tip_y), &tail_stops) {
+                            self.d2d_ctx.FillGeometry(&geom, &tbr, None);
+                        }
+                        self.d2d_ctx.DrawGeometry(&geom, self.brush(outline_c), (0.80 * s).clamp(0.55, 0.92), None);
+                    }
+                }
+            }
+
+            // 3. Crisp anime golden-white highlight thread down the side-ponytail
+            if let Ok(hl_geom) = self.d2d_factory.CreatePathGeometry() {
+                if let Ok(sink) = hl_geom.Open() {
+                    sink.BeginFigure(
+                        pt(cx + side * (w * 0.50 + flare * 0.30), rect.y + h * 0.17),
+                        D2D1_FIGURE_BEGIN_HOLLOW,
+                    );
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(cx + side * (w * 0.50 + flare * 0.72), rect.y + h * 0.23),
+                        point2: pt(cx + side * (w * 0.50 + flare * 0.74) + sway * 0.35, rect.y + h * 0.54),
+                        point3: pt(cx + side * (w * 0.50 + flare * 0.50) + sway * 0.55, rect.y + h * 0.80),
+                    });
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    if sink.Close().is_ok() {
+                        self.d2d_ctx.DrawGeometry(
+                            &hl_geom,
+                            self.brush(shine_c),
+                            (1.10 * s).clamp(0.68, 1.30),
+                            Some(&self.round_stroke),
+                        );
+                    }
+                }
+            }
+
+            // 4. Subtle tiny short hair-flick on the right side (keeps right side clean, zero overlap with title)
+            let fr_x = cx + w * 0.45;
+            let fr_y = rect.y + h * 0.22;
+            if let Ok(fr_geom) = self.d2d_factory.CreatePathGeometry() {
+                if let Ok(sink) = fr_geom.Open() {
+                    let ft_x = cx + w * 0.50 + (flare * 0.26).min(2.6);
+                    let ft_y = rect.y + h * 0.56;
+                    sink.BeginFigure(pt(fr_x, fr_y), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(ft_x + 0.6 * s, rect.y + h * 0.30),
+                        point2: pt(ft_x + 0.3 * s, rect.y + h * 0.46),
+                        point3: pt(ft_x - 0.6 * s, ft_y),
+                    });
+                    sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: pt(fr_x + 1.0 * s, rect.y + h * 0.44),
+                        point2: pt(fr_x + 0.6 * s, rect.y + h * 0.32),
+                        point3: pt(fr_x, fr_y + 2.2 * s),
+                    });
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    if sink.Close().is_ok() {
+                        self.d2d_ctx.FillGeometry(&fr_geom, self.brush(rgb_a(mid_col, 0.90)), None);
                     }
                 }
             }

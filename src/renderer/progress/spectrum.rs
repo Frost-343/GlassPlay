@@ -21,7 +21,7 @@ impl GlassRenderer {
         }
 
         const BARS: usize = 13;
-        let eq_style = ui.cfg.theme.design().eq;
+        let eq_style = ui.active_design().eq;
         let bar_w = match eq_style {
             EqStyle::ThinLines | EqStyle::StarlightSpikes => 2.0f32,
             EqStyle::PixelBars | EqStyle::ZzzBlocks => 4.2f32,
@@ -357,6 +357,115 @@ impl GlassRenderer {
                             .max(layout.time_elapsed.y - 1.0);
                         let crr = rounded_rect(RectF::new(bx, py, bar_w, 1.6), 0.8);
                         self.d2d_ctx.FillRoundedRectangle(&crr, self.brush(cap_m));
+                    }
+                }
+                EqStyle::TetoDrills => {
+                    // Kasane Teto tapered drill-cone crimson spires with warm golden diamond peak sparks
+                    let cap_g = self.brush(rgb_a(c2, 0.98));
+                    for i in 0..BARS {
+                        let (_, lvl, pk) = sample(i);
+                        let h = 2.5 + max_h * lvl;
+                        let bx = x0 + i as f32 * (bar_w + gap);
+                        let mid = bx + bar_w * 0.5;
+                        let tip_y = bottom_y - h;
+                        // Tapered spire triangle
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(bx, bottom_y),
+                            pt(mid, tip_y),
+                            pt(bx + bar_w, bottom_y),
+                            self.brush(rgb_a(c1, 0.84 + 0.16 * lvl)),
+                        );
+                        // Floating golden diamond spark above peak
+                        let py = (bottom_y - (2.5 + max_h * pk.max(lvl)) - 1.6)
+                            .max(layout.time_elapsed.y - 0.5);
+                        let d = (bar_w * 0.45).clamp(1.1, 1.7);
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - d), pt(mid + d, py), pt(mid, py + d), cap_g);
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - d), pt(mid, py + d), pt(mid - d, py), cap_g);
+                    }
+                }
+                EqStyle::NeruSignal => {
+                    // Akita Neru crisp retro Keitai LCD pixel-block signal towers with amber peak block
+                    let cap_a = rgb_a(c2, 0.98);
+                    for i in 0..BARS {
+                        let (_, lvl, pk) = sample(i);
+                        let bx = x0 + i as f32 * (bar_w + gap);
+                        let segs = ((lvl * 5.0).ceil() as usize).clamp(1, 5);
+                        let seg_h = ((max_h - 4.0) / 5.0).max(1.4);
+                        for s in 0..segs {
+                            let sy = bottom_y - (s as f32 + 1.0) * (seg_h + 0.9);
+                            self.d2d_ctx.FillRectangle(
+                                &d2d_rect(RectF::new(bx, sy, bar_w, seg_h)),
+                                self.brush(rgb_a(c1, 0.72 + 0.06 * s as f32)),
+                            );
+                        }
+                        let py = (bottom_y - (2.0 + max_h * pk.max(lvl)) - 1.7)
+                            .max(layout.time_elapsed.y - 1.0);
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(bx, py, bar_w, 1.6)),
+                            self.brush(cap_a),
+                        );
+                    }
+                }
+                EqStyle::MirageBlades => {
+                    // DMC5 Vergil: Summoned Mirage Swords with spectral cross-guards, mirror spines & diamond peak glints
+                    for i in 0..BARS {
+                        let (_, lvl, pk) = sample(i);
+                        let h = 3.2 + max_h * lvl;
+                        let bx = x0 + i as f32 * (bar_w + gap);
+                        let mid = bx + bar_w * 0.5;
+                        let tip_y = bottom_y - h;
+                        let hilt_y = bottom_y - 1.8;
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(bx + 0.35, hilt_y),
+                            pt(mid, tip_y),
+                            pt(bx + bar_w - 0.35, hilt_y),
+                            self.brush(rgb_a(c1, 0.86 + 0.14 * lvl)),
+                        );
+                        // Tiny spectral Mirage Sword cross-guard & pommel
+                        self.d2d_ctx.DrawLine(
+                            pt(bx - 0.2, hilt_y),
+                            pt(bx + bar_w + 0.2, hilt_y),
+                            self.brush(rgba(0.93, 0.80, 0.44, 0.78)),
+                            0.9,
+                            None,
+                        );
+                        self.d2d_ctx.DrawLine(
+                            pt(mid, bottom_y),
+                            pt(mid, tip_y + 0.4),
+                            self.brush(rgba(0.96, 0.99, 1.0, 0.84)),
+                            0.75,
+                            None,
+                        );
+                        let py = (bottom_y - (3.2 + max_h * pk.max(lvl)) - 1.8).max(layout.time_elapsed.y - 0.5);
+                        let pd = 1.45;
+                        let pbr = self.brush(rgb_a(c2, 0.98));
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid + pd * 0.7, py), pt(mid, py + pd), pbr);
+                        self.fill_triangle(&self.d2d_ctx, pt(mid, py - pd), pt(mid, py + pd), pt(mid - pd * 0.7, py), pbr);
+                    }
+                }
+                EqStyle::HellfireBars => {
+                    // DMC5 Dante: blazing jagged crimson->magma hellfire spikes with gold-white peak embers
+                    for i in 0..BARS {
+                        let (_, lvl, pk) = sample(i);
+                        let h = 2.6 + max_h * lvl;
+                        let bx = x0 + i as f32 * (bar_w + gap);
+                        let mid = bx + bar_w * 0.5;
+                        let tip_y = bottom_y - h;
+                        let col = c1.lerp(c2, (lvl * 0.85).clamp(0.0, 1.0));
+                        self.fill_triangle(
+                            &self.d2d_ctx,
+                            pt(bx, bottom_y),
+                            pt(mid, tip_y),
+                            pt(bx + bar_w, bottom_y),
+                            self.brush(rgb_a(col, 0.88 + 0.12 * lvl)),
+                        );
+                        let py = (bottom_y - (2.6 + max_h * pk.max(lvl)) - 1.6).max(layout.time_elapsed.y - 0.5);
+                        self.d2d_ctx.FillRectangle(
+                            &d2d_rect(RectF::new(bx, py, bar_w, 1.5)),
+                            self.brush(rgba(1.0, 0.94, 0.76, 0.96)),
+                        );
                     }
                 }
                 EqStyle::Bars3 | EqStyle::Bars5 => {

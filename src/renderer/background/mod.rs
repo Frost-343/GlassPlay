@@ -3,6 +3,7 @@ mod gaming;
 mod os_apps;
 mod rim;
 mod stylized;
+mod vocaloid;
 
 use super::{FrameCtx, GlassRenderer};
 use crate::theme::BgStyle;
@@ -56,12 +57,16 @@ impl GlassRenderer {
             | BgStyle::Horizon
             | BgStyle::SilverFiligree
             | BgStyle::ZzzStreet
-            | BgStyle::AstralExpress
-            | BgStyle::VocaloidStage => self.draw_bg_stylized(f, ui, b),
+            | BgStyle::AstralExpress => self.draw_bg_stylized(f, ui, b),
+            BgStyle::VocaloidStage
+            | BgStyle::ChimeraStage
+            | BgStyle::NeruPhone => self.draw_bg_vocaloid(f, ui, b),
             BgStyle::MinecraftGui
             | BgStyle::TacticalHud
             | BgStyle::LifeHud
-            | BgStyle::MythicCrest => self.draw_bg_gaming(f, ui, b),
+            | BgStyle::MythicCrest
+            | BgStyle::YamatoRift
+            | BgStyle::RebellionHell => self.draw_bg_gaming(f, ui, b),
         }
     }
 }

@@ -7,6 +7,7 @@ mod palette;
 mod renderer;
 mod smtc;
 mod theme;
+mod theme_editor;
 mod tray;
 mod ui_layout;
 mod ui_state;
@@ -14,7 +15,8 @@ mod win_glass;
 
 use app::{
     App, Mailbox, TIMER_ANIM, TIMER_HOVER_ENTER, TIMER_HOVER_LEAVE, TIMER_TOPMOST, WM_APP_AUDIO,
-    WM_APP_HOTKEY, WM_APP_MEDIA, WM_APP_SHOW_EXISTING, WM_APP_TRAY_MENU, WM_APP_TRAY_TOGGLE,
+    WM_APP_EDITOR, WM_APP_HOTKEY, WM_APP_MEDIA, WM_APP_SHOW_EXISTING, WM_APP_TRAY_MENU,
+    WM_APP_TRAY_TOGGLE,
 };
 use audio::{AudioCommand, SpotifyAudioController};
 use config::{is_autostart_enabled, AppConfig};
@@ -41,9 +43,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW, GetMessageW,
-    KillTimer, LoadCursorW, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SetCursor, SetTimer, ShowWindow, TranslateMessage, CS_DBLCLKS, HTCLIENT, HTTRANSPARENT,
-    IDC_ARROW, IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, MA_NOACTIVATE, MSG,
+    KillTimer, LoadCursorW, LoadImageW, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SetCursor, SetTimer, ShowWindow, TranslateMessage, CS_DBLCLKS, HICON,
+    HTCLIENT, HTTRANSPARENT, IDC_ARROW, IDC_HAND, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
+    IDC_SIZEWE, IMAGE_ICON, LR_DEFAULTCOLOR, MA_NOACTIVATE, MSG,
     PM_REMOVE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_DESTROY, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_MOVE, WM_NCHITTEST, WM_QUIT, WM_SETCURSOR, WM_TIMER, WNDCLASSEXW, WS_CLIPCHILDREN,
@@ -417,6 +420,7 @@ unsafe extern "system" fn wnd_proc(
                                     app.render_now();
                                 }
                             }
+                            HitTarget::OpenThemeEditor => app.open_theme_editor(),
                             HitTarget::Chip(id) => app.handle_chip(id),
                             HitTarget::Theme(id) => app.apply_theme(id),
                             HitTarget::None => {}
@@ -622,7 +626,8 @@ unsafe extern "system" fn wnd_proc(
             });
             LRESULT(0)
         }
-        WM_APP_MEDIA | WM_APP_AUDIO | WM_APP_HOTKEY | WM_APP_TRAY_TOGGLE | WM_APP_TRAY_MENU => {
+        WM_APP_MEDIA | WM_APP_AUDIO | WM_APP_HOTKEY | WM_APP_TRAY_TOGGLE | WM_APP_TRAY_MENU
+        | WM_APP_EDITOR => {
             APP.with(|cell| {
                 if let Ok(mut guard) = cell.try_borrow_mut() {
                     if let Some(app) = guard.as_mut() {
@@ -651,6 +656,7 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            theme_editor::close_if_open();
             PostQuitMessage(0);
             LRESULT(0)
         }
@@ -683,11 +689,34 @@ fn main() {
         let title: Vec<u16> = "GlassPlay\0".encode_utf16().collect();
         let hinstance = GetModuleHandleW(None).unwrap_or_default();
 
+        let app_icon_lg = LoadImageW(
+            hinstance,
+            PCWSTR(std::ptr::without_provenance(1)),
+            IMAGE_ICON,
+            32,
+            32,
+            LR_DEFAULTCOLOR,
+        )
+        .map(|h| HICON(h.0))
+        .unwrap_or_default();
+        let app_icon_sm = LoadImageW(
+            hinstance,
+            PCWSTR(std::ptr::without_provenance(1)),
+            IMAGE_ICON,
+            16,
+            16,
+            LR_DEFAULTCOLOR,
+        )
+        .map(|h| HICON(h.0))
+        .unwrap_or_default();
+
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: CS_DBLCLKS,
             lpfnWndProc: Some(wnd_proc),
             hInstance: hinstance.into(),
+            hIcon: app_icon_lg,
+            hIconSm: app_icon_sm,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             lpszClassName: PCWSTR(class_name.as_ptr()),
             ..Default::default()
@@ -768,7 +797,7 @@ fn main() {
         win_glass::apply_backdrop_blur(
             hwnd,
             ui.uses_dwm_acrylic(),
-            ui.cfg.theme.palette().acrylic_tint,
+            ui.active_base_palette().acrylic_tint,
         );
 
         let mut renderer = GlassRenderer::new(hwnd, phys_w as u32, phys_h as u32, dpi)
@@ -907,6 +936,7 @@ fn main() {
                 DispatchMessageW(&msg);
             }
         }
+        theme_editor::close_if_open();
         let _ = KillTimer(hwnd, TIMER_ANIM);
         let _ = KillTimer(hwnd, TIMER_TOPMOST);
         let _ = KillTimer(hwnd, TIMER_HOVER_ENTER);

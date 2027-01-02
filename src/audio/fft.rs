@@ -90,12 +90,13 @@ impl SpectrumAnalyzer {
         let bin_scale = 2.3094 / FFT_SIZE as f32;
         let scale_sq = bin_scale * bin_scale;
 
-        // Perceptual pink-noise tilt (+0 dB sub-bass -> +11.5 dB sparkle)
-        const BAND_TILT_DB: [f32; NUM_BANDS] = [0.0, 1.5, 3.5, 5.5, 7.5, 9.0, 10.5, 11.5];
+        // Balanced perceptual pink-noise tilt (+0 dB sub-bass -> +9.0 dB air) with studio headroom
+        // so loud modern Spotify/YouTube masters stay dynamic instead of brickwalling at 1.0.
+        const BAND_TILT_DB: [f32; NUM_BANDS] = [0.0, 1.0, 2.5, 4.0, 5.5, 6.8, 8.0, 9.0];
 
-        let floor_db = self.ref_db - 24.0;
-        let ceil_db = self.ref_db + 2.5;
-        let span_db = (ceil_db - floor_db).max(12.0);
+        let floor_db = self.ref_db - 26.0;
+        let ceil_db = self.ref_db + 9.5;
+        let span_db = (ceil_db - floor_db).max(16.0);
 
         let mut band_dbs = [0.0f32; NUM_BANDS];
         for (bi, &(lo, hi)) in self.band_ranges.iter().enumerate() {
@@ -115,21 +116,27 @@ impl SpectrumAnalyzer {
             band_dbs[bi] = band_db;
 
             let base_lvl = ((band_db - floor_db) / span_db).clamp(0.0, 1.0);
-            // Per-band transient contrast makes even loudness-compressed Spotify tracks bounce sharply
+            // Per-band transient contrast preserves generous headroom (~40%+) for real hits & drops
             let delta_db = (band_db - self.band_slow_db[bi]).max(0.0);
             let slow_k = if band_db > self.band_slow_db[bi] {
-                0.09
+                0.11
             } else {
-                0.055
+                0.065
             };
             self.band_slow_db[bi] += (band_db - self.band_slow_db[bi]) * slow_k;
 
-            let transient = (delta_db / 7.5).clamp(0.0, 1.0);
-            let shaped = (base_lvl * 0.72 + transient * 0.62).clamp(0.0, 1.0).powf(1.06);
+            let transient = (delta_db / 9.5).clamp(0.0, 1.0);
+            let raw_lvl = (base_lvl * 0.58 + transient * 0.52).powf(1.18);
+            // Soft-knee musical ceiling above 0.76 prevents flat-topping on loud compressed tracks
+            let shaped = if raw_lvl <= 0.76 {
+                raw_lvl.clamp(0.0, 1.0)
+            } else {
+                (0.76 + 0.24 * (1.0 - (-(raw_lvl - 0.76) * 3.0).exp())).clamp(0.0, 1.0)
+            };
 
-            // Light anti-jitter smoothing here; primary ballistic attack/release lives in UiState
+            // Light anti-jitter smoothing with brisk release so valleys visibly drop between hits
             let cur = &mut self.smooth_bands[bi];
-            let alpha = if shaped > *cur { 0.88 } else { 0.46 };
+            let alpha = if shaped > *cur { 0.86 } else { 0.58 };
             *cur += (shaped - *cur) * alpha;
         }
 
@@ -140,14 +147,14 @@ impl SpectrumAnalyzer {
         let bass_jump = (bass_db - self.bass_slow_db).max(0.0);
         let mid_jump = (mid_db - self.mid_slow_db).max(0.0);
 
-        let bk = if bass_db > self.bass_slow_db { 0.11 } else { 0.06 };
+        let bk = if bass_db > self.bass_slow_db { 0.13 } else { 0.07 };
         self.bass_slow_db += (bass_db - self.bass_slow_db) * bk;
-        let mk = if mid_db > self.mid_slow_db { 0.11 } else { 0.06 };
+        let mk = if mid_db > self.mid_slow_db { 0.13 } else { 0.07 };
         self.mid_slow_db += (mid_db - self.mid_slow_db) * mk;
 
-        let onset_db = bass_jump + mid_jump * 0.35;
-        let beat = if onset_db > 1.25 {
-            ((onset_db - 1.0) / 4.8).clamp(0.0, 1.0)
+        let onset_db = bass_jump + mid_jump * 0.30;
+        let beat = if onset_db > 1.75 {
+            ((onset_db - 1.45) / 6.2).clamp(0.0, 1.0)
         } else {
             0.0
         };
@@ -248,9 +255,9 @@ mod tests {
     fn dominant_band_for_freq(freq_hz: f32, sr: u32) -> usize {
         let mut re = [0.0f32; FFT_SIZE];
         let mut im = [0.0f32; FFT_SIZE];
-        for i in 0..FFT_SIZE {
+        for (i, sample) in re.iter_mut().enumerate() {
             let w = 0.5 * (1.0 - (2.0 * PI * i as f32 / (FFT_SIZE - 1) as f32).cos());
-            re[i] = (2.0 * PI * freq_hz * i as f32 / sr as f32).sin() * w;
+            *sample = (2.0 * PI * freq_hz * i as f32 / sr as f32).sin() * w;
         }
         fft_radix2_in_place(&mut re, &mut im);
         let ranges = compute_band_ranges(sr);
@@ -302,9 +309,9 @@ mod tests {
         // 1. Quiet broadband background (~-38 dBFS, like a soft YouTube video at low volume)
         for frame in 0..25 {
             let ph = frame as f32 * 0.37;
-            for i in 0..FFT_SIZE {
+            for (i, sample) in ring.iter_mut().enumerate() {
                 let t = i as f32 / sr as f32;
-                ring[i] = 0.008 * (2.0 * PI * 320.0 * t + ph).sin()
+                *sample = 0.008 * (2.0 * PI * 320.0 * t + ph).sin()
                     + 0.006 * (2.0 * PI * 1100.0 * t + ph * 1.3).sin()
                     + 0.004 * (2.0 * PI * 4800.0 * t + ph * 1.7).sin();
             }
@@ -312,22 +319,55 @@ mod tests {
         }
         let steady = analyzer.analyze_ring(&ring, 0, 0.02, 0.02);
         assert!(
-            steady.bands[2] > 0.35 && steady.bands[4] > 0.35 && steady.bands[6] > 0.30,
-            "quiet YouTube bands should stay lively: {:?}",
+            steady.bands[2] > 0.20
+                && steady.bands[2] < 0.78
+                && steady.bands[4] > 0.20
+                && steady.bands[4] < 0.78
+                && steady.bands[6] > 0.18
+                && steady.bands[6] < 0.78,
+            "quiet YouTube bands should stay lively without pinning at ceiling: {:?}",
             steady.bands
         );
 
         // 2. Kick drum hit on top of the quiet track
-        for i in 0..FFT_SIZE {
+        for (i, sample) in ring.iter_mut().enumerate() {
             let t = i as f32 / sr as f32;
-            ring[i] += 0.032 * (2.0 * PI * 62.0 * t).sin();
+            *sample += 0.032 * (2.0 * PI * 62.0 * t).sin();
         }
         let kick = analyzer.analyze_ring(&ring, 0, 0.05, 0.05);
         assert!(
-            kick.bands[0] > 0.70 && kick.beat > 0.45,
+            kick.bands[0] > 0.60 && kick.beat > 0.38,
             "kick drum must produce strong bass & beat: bass0={} beat={}",
             kick.bands[0],
             kick.beat
         );
+    }
+
+    #[test]
+    fn loud_mastered_track_preserves_headroom_without_pinning_at_max() {
+        let sr = 48_000u32;
+        let mut analyzer = SpectrumAnalyzer::new(sr);
+        let mut ring = [0.0f32; FFT_SIZE];
+
+        // Dense loud mastered wall of sound (~-6 dBFS across bass, mids, and highs)
+        for frame in 0..35 {
+            let ph = frame as f32 * 0.51;
+            for (i, sample) in ring.iter_mut().enumerate() {
+                let t = i as f32 / sr as f32;
+                *sample = 0.28 * (2.0 * PI * 95.0 * t + ph).sin()
+                    + 0.22 * (2.0 * PI * 420.0 * t + ph * 1.2).sin()
+                    + 0.18 * (2.0 * PI * 1800.0 * t + ph * 1.5).sin()
+                    + 0.12 * (2.0 * PI * 6800.0 * t + ph * 1.9).sin();
+            }
+            let _ = analyzer.analyze_ring(&ring, 0, 0.85, 0.85);
+        }
+        let steady = analyzer.analyze_ring(&ring, 0, 0.85, 0.85);
+        for (bi, &val) in steady.bands.iter().enumerate() {
+            assert!(
+                val < 0.82,
+                "loud steady band {bi} should preserve headroom below 0.82, got {val:.3} (all={:?})",
+                steady.bands
+            );
+        }
     }
 }

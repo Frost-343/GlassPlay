@@ -3,14 +3,13 @@ use crate::ui_layout::{RectF, Rgb};
 use crate::win_glass;
 use std::ffi::c_void;
 use std::time::Instant;
-use windows::core::{Interface, PCSTR};
+use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-use windows::Win32::Graphics::Direct3D::{ID3DBlob, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
+use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11RasterizerState,
     ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D,
-    ID3D11VertexShader, D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_SHADER_RESOURCE,
+    ID3D11VertexShader, D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
     D3D11_BUFFER_DESC, D3D11_COMPARISON_NEVER, D3D11_CPU_ACCESS_WRITE, D3D11_CULL_NONE,
     D3D11_FILL_SOLID, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAPPED_SUBRESOURCE,
     D3D11_MAP_WRITE_DISCARD, D3D11_RASTERIZER_DESC, D3D11_SAMPLER_DESC, D3D11_TEXTURE2D_DESC,
@@ -25,215 +24,14 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, SRCCOPY,
+    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    SRCCOPY,
 };
 
-const LIQUID_GLASS_HLSL: &str = r#"
-Texture2D backdropTex : register(t0);
-SamplerState linSamp  : register(s0);
-
-cbuffer GlassCB : register(b0) {
-    float4 surf_and_dpi;   // (phys_w, phys_h, dpi_scale, time_s)
-    float4 glass_dip;      // (gx, gy, gw, gh)
-    float4 cap_rect_phys;  // (win_x - cap_x, win_y - cap_y, cap_w, cap_h)
-    float4 params;         // (corner_r_dip, op_norm, is_light, blur_on)
-    float4 mouse_and_fx;   // (mouse_dip_x, mouse_dip_y, glint_alpha, is_hdr)
-    float4 tint_c1;        // (c1.r, c1.g, c1.b, tint_scale)
-    float4 tint_c2;        // (c2.r, c2.g, c2.b, glass_level: 0=Bajo, 1=Medio, 2=Alto)
-    float4 audio_fx;       // (bass, beat, treble, reactive_intensity)
-};
-
-struct VSOut {
-    float4 pos : SV_POSITION;
-    float2 uv  : TEXCOORD0;
-};
-
-VSOut vs_main(uint vid : SV_VertexID) {
-    VSOut o;
-    float2 p = float2((vid == 1) ? 3.0 : -1.0, (vid == 2) ? -3.0 : 1.0);
-    o.pos = float4(p, 0.0, 1.0);
-    o.uv  = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    return o;
-}
-
-float sdRoundedBox(float2 p, float2 b, float r) {
-    float2 q = abs(p) - b + r;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-}
-
-float3 decodeBackdrop(float3 c, float is_hdr) {
-    if (is_hdr > 0.5) {
-        c = saturate(c / (1.0 + max(max(c.r, c.g), c.b) * 0.35));
-        return pow(max(c, 1e-5), 1.0 / 2.2);
-    }
-    return saturate(c);
-}
-
-float3 sampleBlurred(float2 uv, float2 texel, float radius, float is_hdr) {
-    static const float2 OFFSETS[8] = {
-        float2( 1.000,  0.000),
-        float2( 0.707,  0.707),
-        float2( 0.000,  1.000),
-        float2(-0.707,  0.707),
-        float2(-1.000,  0.000),
-        float2(-0.707, -0.707),
-        float2( 0.000, -1.000),
-        float2( 0.707, -0.707)
-    };
-    float2 pad = texel * 1.5;
-    float3 acc = decodeBackdrop(backdropTex.Sample(linSamp, clamp(uv, pad, 1.0 - pad)).rgb, is_hdr) * 0.24;
-    if (radius <= 0.35) {
-        return acc / 0.24;
-    }
-    [unroll]
-    for (int i = 0; i < 8; i++) {
-        float2 s_uv = clamp(uv + OFFSETS[i] * texel * radius, pad, 1.0 - pad);
-        acc += decodeBackdrop(backdropTex.Sample(linSamp, s_uv).rgb, is_hdr) * 0.095;
-    }
-    return acc;
-}
-
-float4 ps_main(VSOut i) : SV_TARGET {
-    float phys_w    = surf_and_dpi.x;
-    float phys_h    = surf_and_dpi.y;
-    float dpi_scale = surf_and_dpi.z;
-    float time_s    = surf_and_dpi.w;
-
-    float2 px_phys = i.uv * float2(phys_w, phys_h);
-    float2 px_dip  = px_phys / dpi_scale;
-
-    float2 g_pos  = glass_dip.xy + float2(1.0, 1.0);
-    float2 g_size = max(glass_dip.zw - float2(2.0, 2.0), float2(2.0, 2.0));
-    float2 half_b = g_size * 0.5;
-    float2 center = g_pos + half_b;
-    float2 p      = px_dip - center;
-
-    float corner_r = min(params.x, min(half_b.x, half_b.y));
-    float op_norm  = params.y;
-    float is_light = params.z;
-    float blur_on  = params.w;
-    float is_hdr   = mouse_and_fx.w;
-
-    float d = sdRoundedBox(p, half_b, corner_r);
-    float aa = 0.80 / dpi_scale;
-    float mask = smoothstep(aa, -aa, d);
-    if (mask <= 0.001) {
-        return float4(0.0, 0.0, 0.0, 0.0);
-    }
-
-    // Smooth central-difference outward SDF normal (crease-free around rounded corners)
-    float2 eps = float2(1.6, 0.0);
-    float2 grad = float2(
-        sdRoundedBox(p + eps.xy, half_b, corner_r) - sdRoundedBox(p - eps.xy, half_b, corner_r),
-        sdRoundedBox(p + eps.yx, half_b, corner_r) - sdRoundedBox(p - eps.yx, half_b, corner_r)
-    );
-    float2 N = normalize(grad + float2(1e-5, 0.0));
-
-    // Thick convex Apple iOS 26 Liquid Glass bevel profile
-    float dist_in  = max(-d, 0.0);
-    float bevel_w  = clamp(min(corner_r * 0.92, min(half_b.x, half_b.y) * 0.78), 10.0, 24.0);
-    float u        = saturate(dist_in / bevel_w);
-    float edge_rim = pow(1.0 - u, 2.25);
-
-    // Glass FX intensity multiplier (-1=FrostedOnly, 0=Bajo, 1=Medio, 2=Alto)
-    float fx_lvl        = tint_c2.w;
-    float2 cap_size     = max(cap_rect_phys.zw, float2(1.0, 1.0));
-    float2 texel        = 1.0 / cap_size;
-    float2 base_uv      = (cap_rect_phys.xy + px_phys) * texel;
-
-    if (fx_lvl < -0.5) {
-        // Pure frosted backdrop for non-Aurora themes: crisp anti-aliased full rounded corners
-        // with smooth multi-tap frosted blur and zero distortion/chroma override.
-        float f_blur = lerp(3.8, 8.2, op_norm) * dpi_scale;
-        float3 f_col = sampleBlurred(base_uv, texel, f_blur, is_hdr);
-        return float4(saturate(f_col) * mask, mask);
-    }
-
-    float refr_scale    = (fx_lvl < 0.5) ? 0.48 : ((fx_lvl < 1.5) ? 1.00 : 1.65);
-    float chroma_scale  = (fx_lvl < 0.5) ? 0.35 : ((fx_lvl < 1.5) ? 1.00 : 1.85);
-    float fresnel_scale = (fx_lvl < 0.5) ? 0.65 : ((fx_lvl < 1.5) ? 1.00 : 1.40);
-    float shimmer_scale = (fx_lvl < 0.5) ? 0.30 : ((fx_lvl < 1.5) ? 1.00 : 1.80);
-
-    // Subtle convex dome magnification across interior + gentle organic shimmer at rim
-    float2 norm_p  = p / max(half_b, float2(1.0, 1.0));
-    float rx_bass  = audio_fx.x;
-    float rx_beat  = audio_fx.y;
-    float rx_treb  = audio_fx.z;
-    float rx_int   = audio_fx.w;
-    float rx_wave  = sin(length(p) * 0.095 - time_s * 6.0) * (rx_bass * 0.85 + rx_beat * 2.15) * rx_int;
-    float shimmer  = (sin(p.x * 0.085 + p.y * 0.065 + time_s * 1.05) * 0.42 * shimmer_scale + rx_wave) * edge_rim;
-    float refr_dip = lerp(19.5, 11.5, op_norm) * refr_scale * (1.0 + rx_beat * 0.22 * rx_int);
-
-    // Snell's-law inward convex edge displacement + subtle interior lens dome
-    float2 disp_dip = -N * (edge_rim * refr_dip + shimmer)
-                      - norm_p * (1.85 * lerp(1.0, 0.55, op_norm) * refr_scale);
-    float2 disp_phys = disp_dip * dpi_scale;
-    float2 disp_uv   = disp_phys * texel;
-
-    // Adaptive optical micro-blur (ultra-crisp crystal at low Cristal, lush frost when Blur ON)
-    float blur_r = (blur_on > 0.5)
-        ? lerp(3.4, 7.6, op_norm) * dpi_scale
-        : lerp(0.75, 3.6, op_norm) * dpi_scale;
-
-    // Prismatic RGB chromatic dispersion strongest along curved glass bevel
-    float chroma = edge_rim * lerp(0.18, 0.10, op_norm) * chroma_scale * (1.0 + rx_beat * 0.48 * rx_int);
-    float2 uv_r  = base_uv + disp_uv * (1.0 - chroma);
-    float2 uv_g  = base_uv + disp_uv;
-    float2 uv_b  = base_uv + disp_uv * (1.0 + chroma);
-
-    float3 col;
-    if (chroma > 0.012) {
-        float r_ch = sampleBlurred(uv_r, texel, blur_r, is_hdr).r;
-        float g_ch = sampleBlurred(uv_g, texel, blur_r, is_hdr).g;
-        float b_ch = sampleBlurred(uv_b, texel, blur_r, is_hdr).b;
-        col = float3(r_ch, g_ch, b_ch);
-    } else {
-        col = sampleBlurred(uv_g, texel, blur_r, is_hdr);
-    }
-
-    // Subtle vibrancy boost characteristic of optical glass transmission
-    float luma = dot(col, float3(0.299, 0.587, 0.114));
-    col = saturate(lerp(float3(luma, luma, luma), col, 1.12));
-
-    // Directional grazing Fresnel & inner caustic rim lighting
-    float2 light_dir = normalize(float2(-0.62, -0.78));
-    float ndl_top    = saturate(dot(-N, light_dir));
-    float ndl_bot    = saturate(dot(N, light_dir));
-    float fresnel    = pow(1.0 - u, 3.4);
-    float caustic    = exp(-pow((u - 0.22) * 5.2, 2.0));
-
-    // Interactive cursor proximity lens boost
-    float2 m_delta   = (px_dip - mouse_and_fx.xy) / 96.0;
-    float cursor_fx  = exp(-dot(m_delta, m_delta)) * mouse_and_fx.z;
-
-    float3 c1 = tint_c1.rgb;
-    float3 c2 = tint_c2.rgb;
-    float ts  = tint_c1.a;
-    float rx_caustic = (rx_bass * 0.16 + rx_beat * 0.34 + rx_treb * 0.10) * rx_int;
-
-    if (is_light > 0.5) {
-        // Claro: luminous optical quartz lift + white Fresnel refraction rim
-        col = saturate(col * 1.05 + 0.045);
-        float3 pearl = float3(0.965, 0.980, 1.000);
-        float body_t = lerp(0.22, 0.72, op_norm);
-        col = lerp(col, pearl, body_t);
-        col += float3(1.0, 1.0, 1.0) * (fresnel * fresnel_scale * (0.34 + 0.26 * ndl_top + 0.22 * cursor_fx + rx_beat * 0.18 * rx_int));
-        col += lerp(c1, c2, saturate(norm_p.x * 0.5 + 0.5)) * (caustic * (0.14 * ts * fresnel_scale + rx_caustic));
-        col -= float3(0.08, 0.11, 0.16) * (fresnel * 0.14 * ndl_bot);
-    } else {
-        // Oscuro: smoked obsidian crystal + crisp dual-corner specular meniscus & caustic
-        col *= lerp(0.84, 0.62, op_norm);
-        float3 obs = float3(0.045, 0.052, 0.075);
-        float body_t = lerp(0.14, 0.66, op_norm);
-        col = lerp(col, obs, body_t);
-        col += float3(0.94, 0.97, 1.0) * (fresnel * fresnel_scale * (0.20 + 0.24 * ndl_top + 0.14 * ndl_bot + 0.24 * cursor_fx + rx_beat * 0.22 * rx_int));
-        col += lerp(c1, c2, saturate(norm_p.x * 0.5 + 0.5)) * (caustic * (0.16 * ts * fresnel_scale + rx_caustic));
-    }
-
-    col = saturate(col);
-    return float4(col * mask, mask);
-}
-"#;
+/// Precompiled DXBC shaders generated in `build.rs` from `liquid_glass.hlsl`
+/// (eliminates runtime `d3dcompiler_47.dll` loading and saves ~5–12 MB RAM + startup time).
+static VS_DXBC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/liquid_glass_vs.dxbc"));
+static PS_DXBC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/liquid_glass_ps.dxbc"));
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -274,6 +72,7 @@ pub(super) struct LiquidGlassParams {
 struct GdiFallback {
     mem_dc: HDC,
     bitmap: HBITMAP,
+    old_bitmap: HGDIOBJ,
     bits: *mut u8,
     w: i32,
     h: i32,
@@ -286,6 +85,10 @@ struct GdiFallback {
 impl Drop for GdiFallback {
     fn drop(&mut self) {
         unsafe {
+            // Unselect bitmap before DeleteObject so Win32 GDI actually frees the HBITMAP
+            if !self.mem_dc.is_invalid() && !self.old_bitmap.is_invalid() {
+                SelectObject(self.mem_dc, self.old_bitmap);
+            }
             if !self.bitmap.is_invalid() {
                 let _ = DeleteObject(self.bitmap);
             }
@@ -303,79 +106,36 @@ pub(super) struct LiquidGlassEngine {
     sampler: ID3D11SamplerState,
     rasterizer: ID3D11RasterizerState,
 
-    // DXGI Desktop Duplication path (zero CPU copy, GPU-to-GPU)
+    // DXGI Desktop Duplication path (cropped CopySubresourceRegion: <1 MB instead of full-monitor 10-33 MB)
     dup: Option<IDXGIOutputDuplication>,
     dup_tex: Option<ID3D11Texture2D>,
     dup_srv: Option<ID3D11ShaderResourceView>,
     dup_format: DXGI_FORMAT,
     dup_mon_rect: RECT,
+    dup_crop_origin: (i32, i32),
+    dup_crop_size: (u32, u32),
     dup_has_frame: bool,
-    dup_failed_permanently: bool,
     dup_retry_after: Option<Instant>,
 
-    // GDI BitBlt fallback path (only if DXGI duplication unavailable)
+    // GDI BitBlt fallback path (only if DXGI duplication unavailable or static drag outside crop)
     gdi: Option<GdiFallback>,
 
     // Window capture exclusion tracking
     affinity_excluded: bool,
 }
 
-fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob, String> {
-    let mut blob: Option<ID3DBlob> = None;
-    let mut err: Option<ID3DBlob> = None;
-    let entry_c = std::ffi::CString::new(entry).map_err(|e| e.to_string())?;
-    let target_c = std::ffi::CString::new(target).map_err(|e| e.to_string())?;
-    let hr = unsafe {
-        D3DCompile(
-            LIQUID_GLASS_HLSL.as_ptr() as *const c_void,
-            LIQUID_GLASS_HLSL.len(),
-            PCSTR::null(),
-            None,
-            None,
-            PCSTR(entry_c.as_ptr() as *const u8),
-            PCSTR(target_c.as_ptr() as *const u8),
-            0,
-            0,
-            &mut blob,
-            Some(&mut err),
-        )
-    };
-    if let Err(e) = hr {
-        let msg = err
-            .and_then(|b| unsafe {
-                let slice = std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize());
-                std::str::from_utf8(slice).ok().map(|s| s.to_owned())
-            })
-            .unwrap_or_else(|| e.to_string());
-        return Err(format!("HLSL compile {entry} failed: {msg}"));
-    }
-    blob.ok_or_else(|| format!("HLSL compile {entry} returned null blob"))
-}
-
 impl LiquidGlassEngine {
     pub(super) fn new(d3d_device: &ID3D11Device) -> Result<Self, String> {
         unsafe {
-            let vs_blob = compile_shader("vs_main", "vs_5_0")?;
-            let ps_blob = compile_shader("ps_main", "ps_5_0")?;
-
-            let vs_bytes = std::slice::from_raw_parts(
-                vs_blob.GetBufferPointer() as *const u8,
-                vs_blob.GetBufferSize(),
-            );
-            let ps_bytes = std::slice::from_raw_parts(
-                ps_blob.GetBufferPointer() as *const u8,
-                ps_blob.GetBufferSize(),
-            );
-
             let mut vs_opt = None;
             d3d_device
-                .CreateVertexShader(vs_bytes, None, Some(&mut vs_opt))
+                .CreateVertexShader(VS_DXBC, None, Some(&mut vs_opt))
                 .map_err(|e| format!("CreateVertexShader failed: {e}"))?;
             let vs = vs_opt.ok_or("CreateVertexShader returned None")?;
 
             let mut ps_opt = None;
             d3d_device
-                .CreatePixelShader(ps_bytes, None, Some(&mut ps_opt))
+                .CreatePixelShader(PS_DXBC, None, Some(&mut ps_opt))
                 .map_err(|e| format!("CreatePixelShader failed: {e}"))?;
             let ps = ps_opt.ok_or("CreatePixelShader returned None")?;
 
@@ -440,13 +200,28 @@ impl LiquidGlassEngine {
                 dup_srv: None,
                 dup_format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 dup_mon_rect: RECT::default(),
+                dup_crop_origin: (0, 0),
+                dup_crop_size: (0, 0),
                 dup_has_frame: false,
-                dup_failed_permanently: false,
                 dup_retry_after: None,
                 gdi: None,
                 affinity_excluded: false,
             })
         }
+    }
+
+    /// Releases DXGI Output Duplication, cropped GPU textures, and GDI buffers immediately
+    /// (called when backdrop blur is turned OFF or when the widget is hidden to reclaim 15-30 MB RAM).
+    pub(super) fn release_capture(&mut self) -> bool {
+        let had_any = self.dup.is_some() || self.dup_tex.is_some() || self.gdi.is_some();
+        self.dup = None;
+        self.dup_tex = None;
+        self.dup_srv = None;
+        self.dup_has_frame = false;
+        self.dup_crop_size = (0, 0);
+        self.dup_retry_after = None;
+        self.gdi = None;
+        had_any
     }
 
     pub(super) fn sync_affinity(&mut self, hwnd: HWND, active: bool) {
@@ -475,9 +250,6 @@ impl LiquidGlassEngine {
         win_cx: i32,
         win_cy: i32,
     ) -> bool {
-        if self.dup_failed_permanently {
-            return false;
-        }
         // Check if current duplication already covers the window's monitor
         if self.dup.is_some()
             && win_cx >= self.dup_mon_rect.left
@@ -517,11 +289,12 @@ impl LiquidGlassEngine {
                 idx += 1;
             }
             let Some((output, mon_rect)) = chosen.or(first) else {
-                self.dup_failed_permanently = true;
+                // Retry after 3s in case monitor was sleeping/switching topology
+                self.dup_retry_after = Some(Instant::now() + std::time::Duration::from_secs(3));
                 return false;
             };
             let Ok(out1) = output.cast::<IDXGIOutput1>() else {
-                self.dup_failed_permanently = true;
+                self.dup_retry_after = Some(Instant::now() + std::time::Duration::from_secs(3));
                 return false;
             };
             match out1.DuplicateOutput(d3d_device) {
@@ -545,11 +318,9 @@ impl LiquidGlassEngine {
         d3d_device: &ID3D11Device,
         d3d_ctx: &ID3D11DeviceContext,
         dxgi_adapter: &IDXGIAdapter,
-        win_x: i32,
-        win_y: i32,
-        phys_w: u32,
-        phys_h: u32,
+        win_bounds: (i32, i32, u32, u32),
     ) -> Option<(&ID3D11ShaderResourceView, [f32; 4], bool)> {
+        let (win_x, win_y, phys_w, phys_h) = win_bounds;
         let win_cx = win_x + (phys_w as i32) / 2;
         let win_cy = win_y + (phys_h as i32) / 2;
         if !self.ensure_duplication(d3d_device, dxgi_adapter, win_cx, win_cy) {
@@ -567,20 +338,36 @@ impl LiquidGlassEngine {
                         let mut src_desc = D3D11_TEXTURE2D_DESC::default();
                         unsafe { src_tex.GetDesc(&mut src_desc) };
 
+                        let mon_w = src_desc.Width as i32;
+                        let mon_h = src_desc.Height as i32;
+                        let pad = 48i32;
+                        let rel_x = win_x - self.dup_mon_rect.left;
+                        let rel_y = win_y - self.dup_mon_rect.top;
+                        let bx0 = (rel_x - pad).clamp(0, (mon_w - 1).max(0));
+                        let by0 = (rel_y - pad).clamp(0, (mon_h - 1).max(0));
+                        let bx1 = (rel_x + phys_w as i32 + pad).clamp(bx0 + 1, mon_w);
+                        let by1 = (rel_y + phys_h as i32 + pad).clamp(by0 + 1, mon_h);
+                        let copy_w = (bx1 - bx0).max(1) as u32;
+                        let copy_h = (by1 - by0).max(1) as u32;
+
                         let need_new = match &self.dup_tex {
                             Some(t) => {
                                 let mut td = D3D11_TEXTURE2D_DESC::default();
                                 unsafe { t.GetDesc(&mut td) };
-                                td.Width != src_desc.Width
-                                    || td.Height != src_desc.Height
+                                td.Width != copy_w
+                                    || td.Height != copy_h
                                     || td.Format != src_desc.Format
                             }
                             None => true,
                         };
                         if need_new {
+                            // Clear stale texture/SRV before reallocating so a failure never copies into wrong-sized storage
+                            self.dup_tex = None;
+                            self.dup_srv = None;
+                            self.dup_has_frame = false;
                             let desc = D3D11_TEXTURE2D_DESC {
-                                Width: src_desc.Width,
-                                Height: src_desc.Height,
+                                Width: copy_w,
+                                Height: copy_h,
                                 MipLevels: 1,
                                 ArraySize: 1,
                                 Format: src_desc.Format,
@@ -610,7 +397,31 @@ impl LiquidGlassEngine {
                             }
                         }
                         if let Some(dst_tex) = &self.dup_tex {
-                            unsafe { d3d_ctx.CopyResource(dst_tex, &src_tex) };
+                            let src_box = D3D11_BOX {
+                                left: bx0 as u32,
+                                top: by0 as u32,
+                                front: 0,
+                                right: bx1 as u32,
+                                bottom: by1 as u32,
+                                back: 1,
+                            };
+                            unsafe {
+                                d3d_ctx.CopySubresourceRegion(
+                                    dst_tex,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    &src_tex,
+                                    0,
+                                    Some(&src_box),
+                                );
+                            }
+                            self.dup_crop_origin = (
+                                self.dup_mon_rect.left + bx0,
+                                self.dup_mon_rect.top + by0,
+                            );
+                            self.dup_crop_size = (copy_w, copy_h);
                             self.dup_has_frame = true;
                         }
                     }
@@ -620,7 +431,7 @@ impl LiquidGlassEngine {
                 }
             }
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
-                // Static desktop: keep cached `dup_tex` (zero GPU copy!)
+                // Static desktop: keep cached cropped `dup_tex` (zero GPU copy!)
             }
             Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
                 self.dup = None;
@@ -632,18 +443,24 @@ impl LiquidGlassEngine {
             }
         }
 
-        if !self.dup_has_frame {
+        if !self.dup_has_frame || self.dup_crop_size.0 == 0 || self.dup_crop_size.1 == 0 {
+            return None;
+        }
+        // If static desktop timed out while user dragged/resized outside the cached crop,
+        // let caller use cropped GDI BitBlt for this frame so backdrop stays fresh!
+        let (cx, cy) = self.dup_crop_origin;
+        let (cw, ch) = self.dup_crop_size;
+        let off_x = win_x - cx;
+        let off_y = win_y - cy;
+        if off_x < -8
+            || off_y < -8
+            || off_x + phys_w as i32 > cw as i32 + 8
+            || off_y + phys_h as i32 > ch as i32 + 8
+        {
             return None;
         }
         let srv = self.dup_srv.as_ref()?;
-        let mon_w = (self.dup_mon_rect.right - self.dup_mon_rect.left).max(1) as f32;
-        let mon_h = (self.dup_mon_rect.bottom - self.dup_mon_rect.top).max(1) as f32;
-        let cap_rect = [
-            (win_x - self.dup_mon_rect.left) as f32,
-            (win_y - self.dup_mon_rect.top) as f32,
-            mon_w,
-            mon_h,
-        ];
+        let cap_rect = [off_x as f32, off_y as f32, cw as f32, ch as f32];
         let is_hdr = self.dup_format == DXGI_FORMAT_R16G16B16A16_FLOAT;
         Some((srv, cap_rect, is_hdr))
     }
@@ -699,7 +516,7 @@ impl LiquidGlassEngine {
                     let _ = DeleteDC(mem_dc);
                     return None;
                 }
-                SelectObject(mem_dc, bitmap);
+                let old_bitmap = SelectObject(mem_dc, bitmap);
 
                 let tdesc = D3D11_TEXTURE2D_DESC {
                     Width: cap_w as u32,
@@ -715,22 +532,26 @@ impl LiquidGlassEngine {
                 };
                 let mut tex_opt = None;
                 if d3d_device.CreateTexture2D(&tdesc, None, Some(&mut tex_opt)).is_err() {
+                    SelectObject(mem_dc, old_bitmap);
                     let _ = DeleteObject(bitmap);
                     let _ = DeleteDC(mem_dc);
                     return None;
                 }
                 let Some(tex) = tex_opt else {
+                    SelectObject(mem_dc, old_bitmap);
                     let _ = DeleteObject(bitmap);
                     let _ = DeleteDC(mem_dc);
                     return None;
                 };
                 let mut srv_opt = None;
                 if d3d_device.CreateShaderResourceView(&tex, None, Some(&mut srv_opt)).is_err() {
+                    SelectObject(mem_dc, old_bitmap);
                     let _ = DeleteObject(bitmap);
                     let _ = DeleteDC(mem_dc);
                     return None;
                 }
                 let Some(srv) = srv_opt else {
+                    SelectObject(mem_dc, old_bitmap);
                     let _ = DeleteObject(bitmap);
                     let _ = DeleteDC(mem_dc);
                     return None;
@@ -739,6 +560,7 @@ impl LiquidGlassEngine {
                 self.gdi = Some(GdiFallback {
                     mem_dc,
                     bitmap,
+                    old_bitmap,
                     bits: bits_ptr as *mut u8,
                     w: cap_w,
                     h: cap_h,
@@ -806,7 +628,7 @@ impl LiquidGlassEngine {
 
         // Try zero-copy GPU DXGI Desktop Duplication first; fall back to cropped GDI BitBlt if needed
         let acquired = if let Some((srv, cap_rect, is_hdr)) =
-            self.update_dxgi_backdrop(d3d_device, d3d_ctx, dxgi_adapter, win_x, win_y, p.phys_w, p.phys_h)
+            self.update_dxgi_backdrop(d3d_device, d3d_ctx, dxgi_adapter, (win_x, win_y, p.phys_w, p.phys_h))
         {
             Some((srv.clone(), cap_rect, is_hdr))
         } else {
@@ -894,16 +716,12 @@ impl LiquidGlassEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::{compile_shader, GlassCB};
+    use super::{GlassCB, PS_DXBC, VS_DXBC};
 
     #[test]
     fn liquid_glass_hlsl_compiles_and_cb_aligned() {
         assert_eq!(std::mem::size_of::<GlassCB>() % 16, 0);
-        let vs = compile_shader("vs_main", "vs_5_0").expect("vs_main HLSL failed");
-        let ps = compile_shader("ps_main", "ps_5_0").expect("ps_main HLSL failed");
-        unsafe {
-            assert!(vs.GetBufferSize() > 0);
-            assert!(ps.GetBufferSize() > 0);
-        }
+        assert!(VS_DXBC.starts_with(b"DXBC"), "invalid precompiled VS DXBC");
+        assert!(PS_DXBC.starts_with(b"DXBC"), "invalid precompiled PS DXBC");
     }
 }

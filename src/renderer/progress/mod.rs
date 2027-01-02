@@ -20,7 +20,7 @@ pub(super) struct ProgCtx {
 impl GlassRenderer {
     pub(super) fn draw_card_row2(&self, layout: &Layout, ui: &UiState) {
         let pal = ui.effective_theme_palette();
-        let design = ui.cfg.theme.design();
+        let design = ui.active_design();
         let text_muted = rgba_arr(pal.text_muted);
 
         // Progress Bar + Timestamps (styled per theme design)
@@ -627,12 +627,16 @@ impl GlassRenderer {
                 | ProgressStyle::ArmorPlates
                 | ProgressStyle::MoodBar
                 | ProgressStyle::ManaBar
-                | ProgressStyle::VocaloidPitch => {
+                | ProgressStyle::VocaloidPitch
+                | ProgressStyle::UtauWave
+                | ProgressStyle::NeruBeep
+                | ProgressStyle::JudgmentCut
+                | ProgressStyle::StyleGauge => {
                     self.draw_themed_progress(layout, ui, ProgCtx { ratio, ph, c1, c2, track_bg });
                 }
             }
         }
-        let fmts = self.fmts(ui.cfg.theme);
+        let fmts = self.fmts(ui);
         self.draw_text(
             &format_time(pos_ms),
             layout.time_elapsed,
